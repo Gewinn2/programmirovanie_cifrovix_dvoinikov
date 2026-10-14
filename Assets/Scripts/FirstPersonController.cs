@@ -57,7 +57,11 @@ public class FirstPersonController : MonoBehaviour {
         }
         verticalVelocity += gravity * Time.deltaTime;
 
-        controller.Move((move * speed + Vector3.up * verticalVelocity) * Time.deltaTime);
+        CollisionFlags flags = controller.Move((move * speed + Vector3.up * verticalVelocity) * Time.deltaTime);
+        // удар головой о потолок: гасим скорость вверх, иначе персонаж "прилипает" и висит, пока она не истратится
+        if ((flags & CollisionFlags.Above) != 0 && verticalVelocity > 0f) {
+            verticalVelocity = 0f;
+        }
     }
 
     private static void SetCursorLocked(bool locked) {
