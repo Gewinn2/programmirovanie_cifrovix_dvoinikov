@@ -1,14 +1,19 @@
 using UnityEngine;
 
-// Дверца шкафа: E открывает/закрывает. Скрипт висит на петле (hinge), створка - её дочерний объект.
+// Дверь / дверца шкафа на петле. Открывается и закрывается кнопкой E (нужно смотреть на неё).
+// Скрипт висит на петле (hinge), створка - её дочерний объект с коллайдером: пока дверца закрыта, она физически не пускает ни игрока, ни руку к предметам внутри.
 public class DoorOpenable : Interactable {
-    public string label = "шкаф";
+    public string label = "дверь";
     public float openAngle = -100f;
     public float openTime = 0.6f;
     public bool isOpen;
 
     Quaternion closedRot;
     float t;
+
+    public float OpenAmount { get { return t; } }
+    // дверцу считаем открытой, когда она отошла достаточно, чтобы пролезла рука
+    public bool IsOpenEnough { get { return t > 0.5f; } }
 
     void Awake() {
         closedRot = transform.localRotation;
@@ -27,7 +32,9 @@ public class DoorOpenable : Interactable {
         transform.localRotation = closedRot * Quaternion.Euler(0f, openAngle * Mathf.SmoothStep(0f, 1f, t), 0f);
     }
 
+    public void Toggle() { isOpen = !isOpen; }
+
     public override string Prompt { get { return (isOpen ? "E - закрыть " : "E - открыть ") + label; } }
 
-    public override void Interact(PlayerInteractor who) { isOpen = !isOpen; }
+    public override void Interact(PlayerInteractor who) { Toggle(); }
 }

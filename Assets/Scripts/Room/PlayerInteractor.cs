@@ -135,7 +135,7 @@ public class PlayerInteractor : MonoBehaviour {
         }
     }
 
-    void Say(string s) { message = s; messageUntil = Time.unscaledTime + 1.5f; }
+    public void Say(string s) { message = s; messageUntil = Time.unscaledTime + 1.5f; }
 
     // Толкаем мебель: скорость зависит от массы (стол ~20 кг едет медленно, лёгкие предметы - почти как идёт игрок)
     void OnControllerColliderHit(ControllerColliderHit hit) {
@@ -164,6 +164,14 @@ public class PlayerInteractor : MonoBehaviour {
 
         if (style == null) style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
         style.fontSize = Mathf.Max(14, h / 36);
+        if (RoomZone.Contains(transform.position + Vector3.up)) {
+            var hs = new GUIStyle(style) { alignment = TextAnchor.UpperLeft, fontSize = Mathf.Max(12, h / 45) };
+            string help = "E (смотря на предмет) - взять, открыть дверь или дверцу,\nвключить свет и вентилятор, поднять или опустить жалюзи\nЛКМ - бросить предмет в руках";
+            hs.normal.textColor = Color.black;
+            GUI.Label(new Rect(w * 0.012f + 2, h * 0.02f + 2, w * 0.5f, h * 0.2f), help, hs);
+            hs.normal.textColor = new Color(1f, 1f, 1f, 0.9f);
+            GUI.Label(new Rect(w * 0.012f, h * 0.02f, w * 0.5f, h * 0.2f), help, hs);
+        }
         string text = Time.unscaledTime < messageUntil ? message : hint;
         if (!string.IsNullOrEmpty(text)) {
             var r = new Rect(0, h * 0.56f, w, h * 0.06f);

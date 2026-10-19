@@ -4,12 +4,21 @@ using UnityEngine;
 [RequireComponent(typeof(Rigidbody))]
 public class Pickable : Interactable {
     public string displayName = "предмет";
+    // если предмет лежит в шкафу за дверцей, взять его можно только при открытой дверце
+    public DoorOpenable gate;
 
     public Rigidbody Body { get; private set; }
 
     void Awake() { Body = GetComponent<Rigidbody>(); }
 
-    public override string Prompt { get { return "E - взять: " + displayName; } }
+    public bool Reachable { get { return gate == null || gate.IsOpenEnough; } }
 
-    public override void Interact(PlayerInteractor who) { who.PickUp(this); }
+    public override string Prompt {
+        get { return Reachable ? "E - взять: " + displayName : "Сначала откройте дверцу"; }
+    }
+
+    public override void Interact(PlayerInteractor who) {
+        if (!Reachable) { who.Say("Сначала откройте дверцу"); return; }
+        who.PickUp(this);
+    }
 }

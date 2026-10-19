@@ -21,7 +21,7 @@ public static class RoomBuilder {
     static Material mFloor, mWallLong, mWallShort, mCeiling, mBase, mWood, mWoodDark, mWhite, mBlack, mMetal, mFabric, mFabricDark, mLeaf, mTerracotta,
         mCurtain, mRug, mFrame, mPic1, mPic2, mScreenMon, mScreenTv, mLampShade, mWindowPane, mCardboard, mGlass, mPlate, mPlateIn, mLeverMat;
     static Material[] bookMats, toyMats;
-    static Material mHouseWhite, mHouseWall, mHouseRoof, mDoorWood, mDoorWoodDark, mDark, mStone, mBrick, mWindowDay, mHouseLight, mDaylight;
+    static Material mGrass, mRoomDoor, mRoomDoorPanel, mFanBody, mFanBlade, mFanCage, mBlindSlat, mCeilBlade, mHouseWhite, mHouseWall, mHouseRoof, mDoorWood, mDoorWoodDark, mDark, mStone, mBrick, mWindowDay, mHouseLight, mDaylight;
     static PhysicsMaterial ballPhys, furniturePhys;
     static List<GameObject> furnitureRoots = new List<GameObject>();
     static System.Random rnd;
@@ -53,6 +53,12 @@ public static class RoomBuilder {
         BuildShell(room);
         BuildFurnitureAndItems(room);
         var lightSwitch = BuildLightingAndSwitch(room);
+        BuildCeilingFan(room);
+        BuildBlinds(room);
+        var zone = Empty(room, "RoomZone", new Vector3(3.5f, 1.5f, 3f));
+        var zbc = zone.AddComponent<BoxCollider>();
+        zbc.isTrigger = true; zbc.size = new Vector3(7f, 3f, 6f);
+        zone.AddComponent<RoomZone>();
 
         // точка появления игрока в комнате (перед дверью, лицом в комнату)
         var roomSpawn = new GameObject("RoomSpawn").transform;
@@ -70,6 +76,9 @@ public static class RoomBuilder {
         var pi = player.GetComponent<PlayerInteractor>();
         if (pi == null) pi = player.gameObject.AddComponent<PlayerInteractor>();
         pi.cam = player.GetComponentInChildren<Camera>();
+        // у стены камера (внутри капсулы радиусом 0.35) с near=0.3 заглядывала сквозь стену и показывала пустоту
+        pi.cam.nearClipPlane = 0.05f;
+        EditorUtility.SetDirty(pi.cam);
         pi.holdDistance = 0.7f;                      // значения в сцене сохраняются, поэтому задаём явно
         pi.handOffset = new Vector2(0.22f, -0.2f);
         // иначе игрок "взбирается" на журнальный столик и стулья (они ниже 0.4 м шага) вместо того, чтобы их толкать
@@ -202,6 +211,14 @@ public static class RoomBuilder {
         mPlateIn = Mat("room_switch_inner", new Color(0.1f, 0.07f, 0.05f), 0.3f);
         mLeverMat = Mat("room_switch_lever", new Color(0.95f, 0.94f, 0.9f), 0.5f);
 
+        mGrass = Fill("outside_grass", new Color(0.4f, 0.6f, 0.22f), 0.05f);
+        mRoomDoor = Mat("room_door_wood", new Color(0.5f, 0.3f, 0.17f), 0.3f);
+        mRoomDoorPanel = Mat("room_door_wood_panel", new Color(0.4f, 0.23f, 0.12f), 0.3f);
+        mFanBody = Mat("fan_body", new Color(0.7f, 0.8f, 0.9f), 0.5f);
+        mFanBlade = Mat("fan_blade", new Color(0.18f, 0.2f, 0.24f), 0.4f);
+        mFanCage = Mat("fan_cage", new Color(0.9f, 0.92f, 0.95f), 0.7f, 0.6f);
+        mBlindSlat = Mat("blind_slat", new Color(0.92f, 0.91f, 0.86f), 0.5f);
+        mCeilBlade = Mat("ceiling_fan_blade", new Color(0.45f, 0.27f, 0.17f), 0.4f);
         mHouseWall = Fill("house_wall", new Color(0.93f, 0.84f, 0.66f), 0.1f);
         mHouseRoof = Fill("house_roof", new Color(0.72f, 0.3f, 0.2f), 0.15f);
         mDoorWood = Fill("door_wood", new Color(0.5f, 0.3f, 0.17f), 0.3f);
@@ -441,9 +458,11 @@ public static class RoomBuilder {
         // клавиатура, мышь, кружка, блокнот, лампа, книги, телефон
         var kb = BoxItem(items, desk.transform.TransformPoint(new Vector3(0.1f, top, -0.17f)) - room.position, new Vector3(0.42f, 0.02f, 0.14f), mBlack, "клавиатура", 0.6f);
         BoxItem(items, desk.transform.TransformPoint(new Vector3(0.45f, top, -0.15f)) - room.position, new Vector3(0.06f, 0.03f, 0.1f), mWhite, "мышь", 0.1f, 8f);
-        Mug(items, desk.transform.TransformPoint(new Vector3(-0.15f, top, 0.0f)) - room.position, mWhite);
-        BoxItem(items, desk.transform.TransformPoint(new Vector3(-0.2f, top, -0.2f)) - room.position, new Vector3(0.2f, 0.015f, 0.28f), mFabricDark, "блокнот", 0.2f, 12f);
-        BoxItem(items, desk.transform.TransformPoint(new Vector3(0.62f, top, 0.0f)) - room.position, new Vector3(0.07f, 0.008f, 0.14f), mBlack, "телефон", 0.15f, -15f);
+        Mug(items, desk.transform.TransformPoint(new Vector3(-0.45f, top, -0.12f)) - room.position, mWhite);
+        BoxItem(items, desk.transform.TransformPoint(new Vector3(-0.7f, top, -0.22f)) - room.position, new Vector3(0.2f, 0.015f, 0.28f), mFabricDark, "блокнот", 0.2f, 12f);
+        BoxItem(items, desk.transform.TransformPoint(new Vector3(-0.55f, top, -0.05f)) - room.position, new Vector3(0.07f, 0.008f, 0.14f), mBlack, "телефон", 0.15f, -15f);
+        BoxItem(items, desk.transform.TransformPoint(new Vector3(-0.42f, top, -0.28f)) - room.position, new Vector3(0.21f, 0.002f, 0.297f), mWhite, "листок бумаги", 0.02f, 8f);
+        BuildDeskFan(items, desk.transform.TransformPoint(new Vector3(-0.6f, top, 0.22f)) - room.position);
         BookStack(items, desk.transform.TransformPoint(new Vector3(0.65f, top, 0.2f)) - room.position, 3, 5f);
         BuildDeskLamp(items, desk.transform.TransformPoint(new Vector3(0.3f, top, 0.22f)) - room.position);
 
@@ -549,6 +568,12 @@ public static class RoomBuilder {
         // на крышке
         BoxItem(items, new Vector3(2.4f, 0.5f, 5.7f), new Vector3(0.05f, 0.015f, 0.17f), mBlack, "пульт", 0.1f, 25f);
         PlantPot(items, new Vector3(4.2f, 0.5f, 5.7f), 0.7f, "маленькое растение");
+
+        // двери отсеков: петли по внешним краям, открываются в комнату
+        var dl = CabinetDoor(u, "DoorL", new Vector3(-1.2f, 0.045f, -0.26f), Vector3.right, 1.17f, 0.44f, 0.02f, 90f, "дверцу тумбы", Vector3.back);
+        var dr = CabinetDoor(u, "DoorR", new Vector3(1.2f, 0.045f, -0.26f), Vector3.left, 1.17f, 0.44f, 0.02f, -90f, "дверцу тумбы", Vector3.back);
+        Gate(items, new Bounds(new Vector3(2.7f, 0.27f, 5.75f), new Vector3(1.2f, 0.45f, 0.5f)), dl);
+        Gate(items, new Bounds(new Vector3(3.9f, 0.27f, 5.75f), new Vector3(1.2f, 0.45f, 0.5f)), dr);
     }
 
     static void BuildBookcase(Transform room, Transform items) {
@@ -592,6 +617,13 @@ public static class RoomBuilder {
         // верх стеллажа
         PlantPot(items, new Vector3(6.85f, s5, 1.2f), 1.1f);
         BookStack(items, new Vector3(6.82f, s5, 2.3f), 4, 85f);
+
+        // дверцы нижнего ряда (по одной на секцию), открываются в комнату
+        float[] zs = { 0.54f, 1.32f, 2.12f }, ze = { 1.28f, 2.08f, 2.86f };
+        for (int i = 0; i < 3; i++) {
+            var d = CabinetDoor(bc, "BookcaseDoor" + i, new Vector3(6.64f, 0.1125f, zs[i] - 0.005f), Vector3.forward, ze[i] - zs[i] + 0.01f, 0.375f, 0.015f, -90f, "дверцу стеллажа", Vector3.left);
+            Gate(items, new Bounds(new Vector3(6.825f, 0.3f, (zs[i] + ze[i]) * 0.5f), new Vector3(0.36f, 0.4f, ze[i] - zs[i])), d);
+        }
     }
 
     static void BuildCupboard(Transform room, Transform items) {
@@ -627,6 +659,7 @@ public static class RoomBuilder {
         Ball(items, new Vector3(6.75f, s3, 3.65f), 0.2f, Mat("room_ball4", new Color(0.3f, 0.7f, 0.3f), 0.6f), "зелёный мяч");
         Jar(items, new Vector3(6.8f, s3, 4.05f), 0.11f, 0.2f, mGlass);
         Jar(items, new Vector3(6.8f, s3, 4.25f), 0.09f, 0.14f, mGlass);
+        Gate(items, new Bounds(new Vector3(6.75f, 0.95f, 3.9f), new Vector3(0.5f, 1.9f, 0.97f)), door);
     }
 
     // ------------------------------------------------------------------ оболочка комнаты
@@ -634,7 +667,13 @@ public static class RoomBuilder {
     static void BuildShell(Transform room) {
         Box(room, "Floor", new Vector3(3.5f, -0.1f, 3f), new Vector3(7.4f, 0.2f, 6.4f), mFloor);
         Box(room, "Ceiling", new Vector3(3.5f, 3.1f, 3f), new Vector3(7.4f, 0.2f, 6.4f), mCeiling);
-        Box(room, "WallSouth", new Vector3(3.5f, 1.5f, -0.1f), new Vector3(7.4f, 3f, 0.2f), mWallLong);
+        // южная стена с настоящим проёмом под окно (x 3.2..4.8, y 1.0..2.2): через него в комнату падает солнце
+        Box(room, "WallSouthL", new Vector3(1.5f, 1.5f, -0.1f), new Vector3(3.4f, 3f, 0.2f), mWallLong);
+        Box(room, "WallSouthR", new Vector3(6.0f, 1.5f, -0.1f), new Vector3(2.4f, 3f, 0.2f), mWallLong);
+        Box(room, "WallSouthBelow", new Vector3(4.0f, 0.5f, -0.1f), new Vector3(1.6f, 1.0f, 0.2f), mWallLong);
+        Box(room, "WallSouthAbove", new Vector3(4.0f, 2.6f, -0.1f), new Vector3(1.6f, 0.8f, 0.2f), mWallLong);
+        // улица за окном: трава до горизонта
+        Box(room, "OutsideGround", new Vector3(3.5f, -0.2f, -30.2f), new Vector3(160f, 0.4f, 60f), mGrass, false);
         Box(room, "WallNorth", new Vector3(3.5f, 1.5f, 6.1f), new Vector3(7.4f, 3f, 0.2f), mWallLong);
         Box(room, "WallEast", new Vector3(7.1f, 1.5f, 3f), new Vector3(0.2f, 3f, 6f), mWallShort);
         // плинтусы
@@ -646,7 +685,6 @@ public static class RoomBuilder {
 
         // окно на южной стене (ночь) со шторами и батареей
         var w = Empty(room, "Window", new Vector3(4.0f, 1.6f, 0f)).transform;
-        Box(w, "Pane", new Vector3(0, 0, 0.006f), new Vector3(1.6f, 1.2f, 0.012f), mWindowPane, false);
         Box(w, "FrameT", new Vector3(0, 0.62f, 0.02f), new Vector3(1.72f, 0.06f, 0.04f), mWhite, false);
         Box(w, "FrameB", new Vector3(0, -0.62f, 0.03f), new Vector3(1.8f, 0.06f, 0.07f), mWhite, false);
         Box(w, "FrameL", new Vector3(-0.83f, 0, 0.02f), new Vector3(0.06f, 1.24f, 0.04f), mWhite, false);
@@ -672,7 +710,15 @@ public static class RoomBuilder {
         var f4 = AddPoint(lampRoot.transform, "Fill4", new Vector3(2.2f, 2.2f, -1.8f), new Color(1f, 0.9f, 0.75f), 0.9f, 7f, false);
 
         // постоянный слабый лунный свет из окна - при выключенной лампе комната не чёрная
-        AddPoint(room, "MoonLight", new Vector3(4.0f, 1.7f, 0.7f), new Color(0.45f, 0.55f, 1f), 0.9f, 8f, false);
+        // дневной свет из окна: прожектор-"солнце" снаружи светит через проём (тени от стены и жалюзи дают световое пятно на полу) + мягкий свет неба
+        var sunGo = Empty(room, "SunLight", new Vector3(4.0f, 4.6f, -3.6f));
+        sunGo.transform.rotation = Quaternion.LookRotation(new Vector3(4.0f, 0f, 2.4f) - sunGo.transform.localPosition);
+        var sun = sunGo.AddComponent<Light>();
+        sun.type = LightType.Spot;
+        sun.color = new Color(1f, 0.95f, 0.8f);
+        sun.intensity = 380f; sun.range = 16f; sun.spotAngle = 30f; sun.innerSpotAngle = 24f;
+        sun.shadows = LightShadows.Soft;
+        AddPoint(room, "SkyLight", new Vector3(4.0f, 1.8f, 0.6f), new Color(0.78f, 0.88f, 1f), 1.6f, 5.5f, false);
 
         // выключатель: пластина с рычажком (как на картинке из тетради)
         var plate = Empty(room, "LightSwitch", new Vector3(0.007f, 1.3f, 2.7f));
@@ -732,31 +778,32 @@ public static class RoomBuilder {
         p.flashColor = Color.black;
     }
 
-    // Дверь с автоматическим открыванием. hinge - петля; створка уходит в коридорчик за дверью
-    static AutoDoor MakeDoorLeaf(Transform parent, Vector3 hingePos, float width, float height, float thickness, Vector3 handleLocal, float openAngle, Transform center, bool alongX) {
+    // Входная дверь: открывается кнопками E/F. hinge - петля; створка уходит в коридорчик за дверью
+    static DoorOpenable MakeDoorLeaf(Transform parent, Vector3 hingePos, float width, float height, float thickness, Vector3 handleLocal, float openAngle, Transform center, bool alongX, Material leafMat, Material panelMat) {
         var hinge = Empty(parent, "DoorHinge", hingePos);
         // створка занимает [0..width] вдоль своей оси; alongX - вдоль x, иначе вдоль z
         Vector3 size = alongX ? new Vector3(width, height, thickness) : new Vector3(thickness, height, width);
         Vector3 pos = alongX ? new Vector3(width * 0.5f, height * 0.5f, 0f) : new Vector3(0f, height * 0.5f, width * 0.5f);
-        Box(hinge.transform, "Leaf", pos, size, mDoorWood);
+        Box(hinge.transform, "Leaf", pos, size, leafMat);
         // филёнки (чисто декор)
         Vector3 off = alongX ? new Vector3(0, 0, thickness * 0.5f + 0.003f) : new Vector3(thickness * 0.5f + 0.003f, 0, 0);
         for (int i = 0; i < 2; i++) {
             float y = height * (i == 0 ? 0.27f : 0.74f), h = height * (i == 0 ? 0.32f : 0.34f);
             Vector3 pp = alongX ? new Vector3(width * 0.5f, y, 0f) + off : new Vector3(0f, y, width * 0.5f) + off;
             Vector3 ss = alongX ? new Vector3(width * 0.7f, h, 0.01f) : new Vector3(0.01f, h, width * 0.7f);
-            Box(hinge.transform, "Panel", pp, ss, mDoorWoodDark, false);
+            Box(hinge.transform, "Panel", pp, ss, panelMat, false);
         }
         Sph(hinge.transform, "Handle", handleLocal, 0.07f, mMetal, false);
         var rb = hinge.AddComponent<Rigidbody>();
         rb.isKinematic = true;
-        var ad = hinge.AddComponent<AutoDoor>();
-        ad.openAngle = openAngle;
-        ad.center = center;
-        return ad;
+        var door = hinge.AddComponent<DoorOpenable>();
+        door.label = "дверь";
+        door.openAngle = openAngle;
+        door.openTime = 0.7f;
+        return door;
     }
 
-    // Домик на газоне: в стене дверь, за ней тёплый коридорчик. Створка открывается сама, когда подходишь.
+    // Домик на газоне: в стене дверь, за ней тёплый коридорчик. Дверь открывается кнопкой E (смотреть на неё) или F (рядом).
     static Transform BuildCityHouse(Transform root, Vector3 pos, float yaw, Transform roomSpawn) {
         var house = new GameObject("House");
         house.transform.SetParent(root, false);
@@ -808,7 +855,7 @@ public static class RoomBuilder {
 
         // створка: петля слева, открывается вглубь коридорчика вдоль стены
         var center = Empty(t, "DoorCenter", new Vector3(0, 1f, 0.2f)).transform;
-        MakeDoorLeaf(t, new Vector3(-dw, 0.02f, -0.035f), 2 * dw - 0.01f, dh - 0.03f, 0.05f, new Vector3(2 * dw - 0.15f, 1.0f, 0.05f), 90f, center, true);
+        MakeDoorLeaf(t, new Vector3(-dw, 0.02f, -0.035f), 2 * dw - 0.01f, dh - 0.03f, 0.05f, new Vector3(2 * dw - 0.15f, 1.0f, 0.05f), 90f, center, true, mDoorWood, mDoorWoodDark);
 
         AddTeleport(t, "ToRoomTrigger", new Vector3(0, 1.0f, -tun + 0.45f), new Vector3(0.9f, 2.0f, 0.4f), roomSpawn);
 
@@ -842,9 +889,119 @@ public static class RoomBuilder {
         Box(room, "DoorFrameTop", new Vector3(0.012f, dh + 0.05f, cz), new Vector3(0.024f, 0.1f, z1 - z0 + 0.2f), mWhite, false);
         // створка: петля у южного косяка, открывается наружу вдоль стенки коридорчика
         var center = Empty(room, "DoorCenter", new Vector3(0.2f, 1f, cz)).transform;
-        MakeDoorLeaf(room, new Vector3(-0.04f, 0.02f, z0), z1 - z0 - 0.01f, dh - 0.03f, 0.05f, new Vector3(0.05f, 1.0f, z1 - z0 - 0.15f), -90f, center, false);
+        MakeDoorLeaf(room, new Vector3(-0.04f, 0.02f, z0), z1 - z0 - 0.01f, dh - 0.03f, 0.05f, new Vector3(0.05f, 1.0f, z1 - z0 - 0.15f), -90f, center, false, mRoomDoor, mRoomDoorPanel);
 
         AddTeleport(room, "ToCityTrigger", new Vector3(-0.2f - tun + 0.45f, 1.0f, cz), new Vector3(0.4f, 2.0f, 0.9f), citySpawn);
+    }
+
+    // ------------------------------------------------------------------ шкафные двери, вентиляторы, жалюзи
+
+    // Дверца шкафа на петле. along - направление, куда от петли идёт створка (по x или z), outward - наружная нормаль (там ручка)
+    static DoorOpenable CabinetDoor(Transform parent, string name, Vector3 hingePos, Vector3 along, float width, float height, float thick, float openAngle, string label, Vector3 outward) {
+        var hinge = Empty(parent, name, hingePos);
+        bool alongX = Mathf.Abs(along.x) > 0.5f;
+        Vector3 size = alongX ? new Vector3(width, height, thick) : new Vector3(thick, height, width);
+        Box(hinge.transform, "Leaf", along * (width * 0.5f) + Vector3.up * (height * 0.5f), size, mWood);
+        Sph(hinge.transform, "Knob", along * (width - 0.06f) + Vector3.up * (height * 0.5f) + outward * (thick * 0.5f + 0.012f), 0.035f, mMetal, false);
+        var rb = hinge.AddComponent<Rigidbody>();
+        rb.isKinematic = true;
+        var d = hinge.AddComponent<DoorOpenable>();
+        d.label = label;
+        d.openAngle = openAngle;
+        d.openTime = 0.5f;
+        return d;
+    }
+
+    // предметы, лежащие внутри объёма (в координатах комнаты), можно взять только при открытой дверце
+    static void Gate(Transform items, Bounds roomLocal, DoorOpenable door) {
+        foreach (var p in items.GetComponentsInChildren<Pickable>())
+            if (roomLocal.Contains(p.transform.localPosition)) p.gate = door;
+    }
+
+    // настольный вентилятор: дует вдоль своей оси z (корень повёрнут так, чтобы поток шёл на южный край стола)
+    static void BuildDeskFan(Transform parent, Vector3 pos) {
+        var fan = Empty(parent, "DeskFan", pos, 180f);
+        var t = fan.transform;
+        Cyl(t, "Base", new Vector3(0, 0.012f, 0), 0.17f, 0.024f, mFanBody, true);
+        Cyl(t, "Stem", new Vector3(0, 0.1f, -0.02f), 0.035f, 0.18f, mFanBody, true);
+        Cyl(t, "Motor", new Vector3(0, 0.2f, -0.05f), 0.1f, 0.1f, mFanBody, true, new Vector3(90, 0, 0));
+        // защитная решётка: кольцо из отрезков + крест
+        for (int i = 0; i < 12; i++) {
+            float a = i * 30f * Mathf.Deg2Rad;
+            var seg = Box(t, "Cage", new Vector3(Mathf.Cos(a) * 0.15f, 0.2f + Mathf.Sin(a) * 0.15f, 0.06f), new Vector3(0.09f, 0.012f, 0.012f), mFanCage, false);
+            seg.transform.localRotation = Quaternion.Euler(0, 0, i * 30f + 90f);
+        }
+        Box(t, "CageH", new Vector3(0, 0.2f, 0.065f), new Vector3(0.3f, 0.008f, 0.008f), mFanCage, false);
+        Box(t, "CageV", new Vector3(0, 0.2f, 0.065f), new Vector3(0.008f, 0.3f, 0.008f), mFanCage, false);
+        // лопасти
+        var bl = Empty(t, "Blades", new Vector3(0, 0.2f, 0.02f));
+        Cyl(bl.transform, "Hub", Vector3.zero, 0.04f, 0.03f, mFanBlade, false, new Vector3(90, 0, 0));
+        for (int i = 0; i < 3; i++) {
+            var arm = Empty(bl.transform, "BladeArm", Vector3.zero);
+            arm.transform.localRotation = Quaternion.Euler(0, 0, i * 120f);
+            var b = Box(arm.transform, "Blade", new Vector3(0, 0.07f, 0), new Vector3(0.05f, 0.11f, 0.006f), mFanBlade, false);
+            b.transform.localRotation = Quaternion.Euler(0, 28f, 0);
+        }
+        var wo = Empty(t, "WindOrigin", new Vector3(0, 0.2f, 0.08f));
+        // коллайдер головы, чтобы в вентилятор можно было целиться
+        var head = new GameObject("HeadCollider");
+        head.transform.SetParent(t, false);
+        head.transform.localPosition = new Vector3(0, 0.2f, 0.0f);
+        head.AddComponent<BoxCollider>().size = new Vector3(0.32f, 0.32f, 0.16f);
+        var rb = fan.AddComponent<Rigidbody>();
+        rb.mass = 1.2f; rb.interpolation = RigidbodyInterpolation.Interpolate; rb.linearDamping = 0.5f; rb.angularDamping = 2f;
+        var f = fan.AddComponent<Fan>();
+        f.label = "вентилятор";
+        f.blades = bl.transform;
+        f.spinAxis = Vector3.forward;
+        f.windOrigin = wo.transform;
+        f.windForce = 3f; f.windRange = 1.4f; f.windHalfAngle = 50f; // поток расходится конусом; ось на 0.2 м выше стола, поэтому угол широкий
+    }
+
+    // потолочный вентилятор (как на картинке в тетради): три деревянные лопасти, включается кнопкой E
+    static void BuildCeilingFan(Transform room) {
+        var fan = Empty(room, "CeilingFan", new Vector3(5.2f, 0f, 4.0f));
+        var t = fan.transform;
+        Cyl(t, "Rod", new Vector3(0, 2.875f, 0), 0.03f, 0.25f, mBlack, false);
+        Cyl(t, "Motor", new Vector3(0, 2.7f, 0), 0.22f, 0.1f, mBlack, true);
+        Cyl(t, "Cap", new Vector3(0, 2.63f, 0), 0.2f, 0.05f, mFabric, false);
+        var bl = Empty(t, "Blades", new Vector3(0, 2.68f, 0));
+        for (int i = 0; i < 3; i++) {
+            var arm = Empty(bl.transform, "BladeArm", Vector3.zero);
+            arm.transform.localRotation = Quaternion.Euler(0, i * 120f, 0);
+            var b = Box(arm.transform, "Blade", new Vector3(0.55f, 0, 0), new Vector3(0.9f, 0.012f, 0.13f), mCeilBlade, false);
+            b.transform.localRotation = Quaternion.Euler(8f, 0, 0);
+        }
+        var f = fan.AddComponent<Fan>();
+        f.label = "потолочный вентилятор";
+        f.blades = bl.transform;
+        f.spinAxis = Vector3.up;
+        f.maxSpeed = 420f;
+        f.blowsItems = false;
+    }
+
+    // жалюзи на окне: 18 пластин, подъём + поворот; кнопка B
+    static void BuildBlinds(Transform room) {
+        const float top = 2.2f;
+        var root = Empty(room, "Blinds", new Vector3(4.0f, 0f, 0.075f));
+        var t = root.transform;
+        Box(t, "HeadRail", new Vector3(0, 2.26f, 0), new Vector3(1.74f, 0.05f, 0.07f), mBase, false);
+        var slats = new Transform[18];
+        for (int i = 0; i < slats.Length; i++) {
+            var s = Empty(t, "Slat" + i, new Vector3(0, top - i * 0.07f * 0.12f, 0)); // сразу в "открытом" (поднятом) положении, как после Awake
+            Box(s.transform, "Mesh", Vector3.zero, new Vector3(1.66f, 0.008f, 0.08f), mBlindSlat, false);
+            slats[i] = s.transform;
+        }
+        var rail = Box(t, "BottomRail", new Vector3(0, top - 17 * 0.07f * 0.12f - 0.04f, 0), new Vector3(1.7f, 0.02f, 0.04f), mBase, false);
+        Cyl(t, "Cord", new Vector3(0.86f, 1.77f, 0.02f), 0.006f, 0.94f, mWhite, false);
+        Sph(t, "Tassel", new Vector3(0.86f, 1.27f, 0.02f), 0.035f, mWhite, false);
+        var col = root.AddComponent<BoxCollider>();
+        col.center = new Vector3(0, 1.6f, 0); col.size = new Vector3(1.8f, 1.4f, 0.12f);
+        var b = root.AddComponent<Blinds>();
+        b.slats = slats; b.bottomRail = rail.transform; b.top = top; b.spacing = 0.07f;
+        var ls = new List<Light>();
+        foreach (var nm in new[] { "SunLight", "SkyLight" }) { var tr = room.Find(nm); if (tr != null) ls.Add(tr.GetComponent<Light>()); }
+        b.lights = ls.ToArray();
     }
 
     // призма крыши: сечение - треугольник (±halfW, 0) - (0, h), вытянутая по z от z0 до z1; грани с плоскими нормалями
