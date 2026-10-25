@@ -33,6 +33,12 @@ public class Bulldozer : Machine {
         bladeAng = Mathf.Clamp(bladeAng + A("blade") * bladeSpeed * dt, 0f, bladeMax);
     }
 
+    protected override Vector3[] GroundContacts() { return new[] { new Vector3(-1.05f, 0f, 0f), new Vector3(1.05f, 0f, 0f) }; }
+    protected override float MarkWidth { get { return 0.85f; } }
+
+    protected override void SaveJoints(System.Collections.Generic.List<float> s) { s.Add(bladeAng); }
+    protected override void LoadJoints(float[] s, int i) { bladeAng = s[i]; }
+
     protected override void ApplyPose(bool snap) {
         Place(bodyRb, W(Vector3.zero), FQ, snap);
         Place(bladeRb, W(bladePivot), FQ * Quaternion.Euler(-bladeAng, 0f, 0f), snap);

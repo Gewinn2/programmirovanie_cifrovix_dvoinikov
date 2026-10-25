@@ -99,6 +99,9 @@ public class TowerCrane : Machine {
         held.Body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
     }
 
+    protected override void SaveJoints(System.Collections.Generic.List<float> s) { s.Add(slew); s.Add(trolley); s.Add(cableLen); s.Add(vSlew); s.Add(vTrolley); s.Add(vHoist); }
+    protected override void LoadJoints(float[] s, int i) { slew = s[i]; trolley = s[i + 1]; cableLen = s[i + 2]; vSlew = s[i + 3]; vTrolley = s[i + 4]; vHoist = s[i + 5]; }
+
     protected override void ApplyPose(bool snap) {
         Quaternion jq = JibQ();
         Vector3 tp = TrolleyPos();
@@ -106,7 +109,7 @@ public class TowerCrane : Machine {
         Place(trolleyRb, tp, jq, snap);
         Vector3 hp = tp + Vector3.down * cableLen;
         Place(hookRb, hp, jq, snap);
-        if (held != null) {
+        if (held != null && !Probing) {
             Quaternion q = jq * heldRel;
             heldOffset = Vector3.MoveTowards(heldOffset, Vector3.zero, 1.2f * Time.fixedDeltaTime);
             Vector3 p = HookTip() - q * held.attachLocal + heldOffset;

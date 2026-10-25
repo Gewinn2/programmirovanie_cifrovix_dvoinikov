@@ -60,6 +60,12 @@ public class Excavator : Machine {
         l = Lowest(); if (l < minGroundY && l < low) bucket = v;
     }
 
+    protected override Vector3[] GroundContacts() { return new[] { new Vector3(-1.3f, 0f, 0f), new Vector3(1.3f, 0f, 0f) }; }
+    protected override float MarkWidth { get { return 0.95f; } }
+
+    protected override void SaveJoints(List<float> s) { s.Add(swing); s.Add(boom); s.Add(stick); s.Add(bucket); }
+    protected override void LoadJoints(float[] s, int i) { swing = s[i]; boom = s[i + 1]; stick = s[i + 2]; bucket = s[i + 3]; }
+
     struct Chain { public Vector3 cabinP, boomP, stickP, bucketP; public Quaternion cabinQ, boomQ, stickQ, bucketQ; }
 
     Chain Solve() {
@@ -93,8 +99,12 @@ public class Excavator : Machine {
     public Vector3 BucketTip() { var c = Solve(); return c.bucketP + c.bucketQ * new Vector3(0f, 0f, 1.0f); }
     public Vector3 BucketPivot() { return Solve().bucketP; }
 
-    public int bucketCapacity = 45;   // сколько комков помещается в ковше; полный ковш больше не копает
+    public int bucketCapacity = 260;  // сколько комков помещается в ковше; полный ковш больше не копает
+    public float digInterval = 0.09f; // не чаще одной ячейки за это время: иначе комки появляются друг в друге и выталкивают друг друга из ковша
+    float digCooldown;
     static readonly Vector3[] digPoints = MakeDigPoints();
+    static readonly Collider[] spawnBuf = new Collider[8];
+    readonly List<Vector3> freeSpots = new List<Vector3>();
 
     static Vector3[] MakeDigPoints() {
         var l = new List<Vector3>();
@@ -104,19 +114,41 @@ public class Excavator : Machine {
         return l.ToArray();
     }
 
-    // Всё, что оказалось внутри ковша, из грунтовой насыпи превращается в комки (они сразу лежат в ковше)
+    // Всё, что оказалось внутри ковша, из грунтовой насыпи превращается в комки. Комки появляются только в свободных местах
+    // внутри ковша (самых нижних, где они и лежали бы), поэтому не перекрываются, не взрываются и не вылетают из ковша.
     void DigSoil(Chain c) {
-        if (DiggableSoil.All.Count == 0) return;
+        digCooldown -= Time.fixedDeltaTime;
+        if (DiggableSoil.All.Count == 0 || digCooldown > 0f) return;
         Vector3 tip = c.bucketP + c.bucketQ * new Vector3(0f, 0f, 1f);
         DiggableSoil soil = null;
         foreach (var s in DiggableSoil.All) if (s.Near(tip, 1.5f)) { soil = s; break; }
         if (soil == null) return;
         if (DiggableSoil.CountGranules(c.bucketP + c.bucketQ * new Vector3(0f, 0f, 0.55f), new Vector3(0.75f, 0.45f, 0.4f), c.bucketQ) >= bucketCapacity) return;
-        int dug = 0;
         foreach (var p in digPoints) {
-            if (dug >= 2) break;
-            Vector3 spawn = c.bucketP + c.bucketQ * new Vector3(Random.Range(-0.6f, 0.6f), Random.Range(-0.25f, 0.05f), Random.Range(0.35f, 0.8f));
-            if (soil.Dig(c.bucketP + c.bucketQ * p, spawn)) dug++;
+            Vector3 w = c.bucketP + c.bucketQ * p;
+            if (!soil.HasCell(w)) continue;
+            FindFreeSpots(c, soil.clodsPerCell, soil.clodMax * 0.42f);
+            if (freeSpots.Count < Mathf.CeilToInt(soil.clodsPerCell * 0.6f)) return;   // в ковше нет места - не копаем
+            soil.Remove(w);
+            soil.SpawnClods(freeSpots);
+            digCooldown = digInterval;
+            return;
+        }
+    }
+
+    // свободные точки внутри ковша: из случайных кандидатов берём самые нижние (в мировых координатах)
+    void FindFreeSpots(Chain c, int want, float radius) {
+        freeSpots.Clear();
+        var cand = new List<Vector3>();
+        for (int i = 0; i < want * 6; i++)
+            cand.Add(c.bucketP + c.bucketQ * new Vector3(Random.Range(-0.62f, 0.62f), Random.Range(-0.32f, 0.38f), Random.Range(0.22f, 0.85f)));
+        cand.Sort((a, b) => a.y.CompareTo(b.y));
+        foreach (var p in cand) {
+            if (freeSpots.Count >= want) break;
+            if (Physics.OverlapSphereNonAlloc(p, radius, spawnBuf, ~0, QueryTriggerInteraction.Ignore) > 0) continue;
+            bool clash = false;
+            foreach (var q in freeSpots) if ((q - p).sqrMagnitude < radius * radius * 3f) { clash = true; break; }
+            if (!clash) freeSpots.Add(p);
         }
     }
 
@@ -127,6 +159,6 @@ public class Excavator : Machine {
         Place(boomRb, c.boomP, c.boomQ, snap);
         Place(stickRb, c.stickP, c.stickQ, snap);
         Place(bucketRb, c.bucketP, c.bucketQ, snap);
-        if (!snap) DigSoil(c);
+        if (!snap && !Probing) DigSoil(c);
     }
 }

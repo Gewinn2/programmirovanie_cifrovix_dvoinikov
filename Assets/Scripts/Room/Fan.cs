@@ -18,6 +18,7 @@ public class Fan : Interactable {
     public float windForce = 3f;                 // сила у самого вентилятора, Н
     public float windRange = 1.4f;
     public float windHalfAngle = 30f;
+    public float maxAffectedMass = 1f;           // тела тяжелее (монитор 3 кг, лампа 1.2 кг) поток не двигает
 
     float speed;
     Rigidbody self;
@@ -41,7 +42,7 @@ public class Fan : Interactable {
         done.Clear();
         foreach (var c in Physics.OverlapSphere(origin, windRange, ~0, QueryTriggerInteraction.Ignore)) {
             var rb = c.attachedRigidbody;
-            if (rb == null || rb.isKinematic || rb == self || !done.Add(rb)) continue;
+            if (rb == null || rb.isKinematic || rb == self || rb.mass > maxAffectedMass || !done.Add(rb)) continue;
             Vector3 to = rb.worldCenterOfMass - origin;
             float d = to.magnitude;
             if (d < 0.03f || d > windRange || Vector3.Angle(fwd, to) > windHalfAngle) continue;

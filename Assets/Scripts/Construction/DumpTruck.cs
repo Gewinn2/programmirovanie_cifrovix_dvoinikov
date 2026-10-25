@@ -12,6 +12,8 @@ public class DumpTruck : Machine {
     public float tiltSpeed = 14f;
     public Transform[] wheels;                                    // оси колёс (вращаем вокруг X)
     public float wheelRadius = 0.5f;
+    public float bedStaticFriction = 0.25f, bedDynamicFriction = 0.18f;   // скользкий стальной кузов: груз начинает сходить примерно с 22-25 градусов
+    public float gateOpenFrom = 5f, gateOpenRate = 10f;                  // задний борт начинает открываться с 5 градусов и полностью открыт к ~12
     Rigidbody chassisRb, bedRb, gateRb;
     float tilt;
     float gate;
@@ -30,6 +32,10 @@ public class DumpTruck : Machine {
         chassisRb = transform.Find("Chassis").GetComponent<Rigidbody>();
         bedRb = transform.Find("Bed").GetComponent<Rigidbody>();
         gateRb = transform.Find("Gate").GetComponent<Rigidbody>();
+        // Minimum: у сыпучих тел трение "среднее", поэтому именно материал кузова (минимум из двух) определяет, когда груз поедет
+        var slip = new PhysicsMaterial("dump_bed") { staticFriction = bedStaticFriction, dynamicFriction = bedDynamicFriction, bounciness = 0f, frictionCombine = PhysicsMaterialCombine.Minimum };
+        foreach (var c in bedRb.GetComponentsInChildren<Collider>()) c.sharedMaterial = slip;
+        foreach (var c in gateRb.GetComponentsInChildren<Collider>()) c.sharedMaterial = slip;
     }
 
     protected override void Step(float dt) {
@@ -38,9 +44,17 @@ public class DumpTruck : Machine {
         DriveGround(drive, A("steer"), dt, false, maxSpeed, 4f, turnRate);
         Spin(wheels, speed * dt, wheelRadius);
         tilt = Mathf.Clamp(tilt + A("tilt") * tiltSpeed * dt, 0f, tiltMax);
-        float gateTarget = Mathf.Clamp((tilt - 8f) * 8f, 0f, 70f);
+        float gateTarget = Mathf.Clamp((tilt - gateOpenFrom) * gateOpenRate, 0f, 70f);
         gate = Mathf.MoveTowards(gate, gateTarget, 120f * dt);
     }
+
+    protected override Vector3[] GroundContacts() {
+        return new[] { new Vector3(-1.2f, 0f, 2.4f), new Vector3(1.2f, 0f, 2.4f), new Vector3(-1.2f, 0f, -1.3f), new Vector3(1.2f, 0f, -1.3f), new Vector3(-1.2f, 0f, -2.7f), new Vector3(1.2f, 0f, -2.7f) };
+    }
+    protected override float MarkWidth { get { return 0.5f; } }
+
+    protected override void SaveJoints(System.Collections.Generic.List<float> s) { s.Add(tilt); s.Add(gate); }
+    protected override void LoadJoints(float[] s, int i) { tilt = s[i]; gate = s[i + 1]; }
 
     protected override void ApplyPose(bool snap) {
         Place(chassisRb, W(Vector3.zero), FQ, snap);

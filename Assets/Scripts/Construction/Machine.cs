@@ -26,6 +26,8 @@ public abstract class Machine : Interactable {
     protected float speed;
     Rigidbody[] parts;
     static readonly Collider[] buf = new Collider[64];
+    static readonly List<Machine> allMachines = new List<Machine>();
+    public static bool CheckMachineContacts = true;   // выключается только в автотестах для сравнения
 
     public abstract string Help { get; }
     public abstract void ReadKeys(Keyboard kb);
@@ -36,7 +38,10 @@ public abstract class Machine : Interactable {
     public override string Prompt { get { return driven ? "" : "E - сесть: " + machineName; } }
     public override void Interact(PlayerInteractor who) { MachineOperator.Enter(this, who); }
 
+    protected bool Probing { get { return probing; } }
     public Vector3 Position { get { return pos; } }
+    public float Speed { get { return speed; } }
+    public bool Turning { get; private set; }
     public float Yaw { get { return yaw; } }
     protected Quaternion FQ { get { return Quaternion.Euler(0f, yaw, 0f); } }
     protected Vector3 W(Vector3 local) { return pos + FQ * local; }
@@ -56,6 +61,9 @@ public abstract class Machine : Interactable {
         CollectParts();
     }
 
+    void OnEnable() { if (!allMachines.Contains(this)) allMachines.Add(this); }
+    void OnDisable() { allMachines.Remove(this); }
+
     void CollectParts() {
         parts = GetComponentsInChildren<Rigidbody>();
         foreach (var rb in parts) {
@@ -64,15 +72,107 @@ public abstract class Machine : Interactable {
         }
     }
 
-    protected virtual void Start() { ApplyPose(true); }
+    protected virtual void Start() {
+        ApplyPose(true);
+        // следы и пыль от хода (в сцене ничего настраивать не нужно)
+        var pts = GroundContacts();
+        if (Application.isPlaying && pts != null) {
+            var tm = gameObject.AddComponent<TrackMarks>();
+            tm.contacts = pts; tm.width = MarkWidth; tm.maxMarks = 70 * pts.Length;
+        }
+    }
+
+    // точки опоры на землю в системе машины (для следов); null - без следов
+    protected virtual Vector3[] GroundContacts() { return null; }
+    protected virtual float MarkWidth { get { return 0.8f; } }
 
     void FixedUpdate() {
         if (!driven && !testInput) {
             var keys = new List<string>(axes.Keys);
             foreach (var k in keys) axes[k] = 0f;
         }
+        // Звенья машины не должны проходить сквозь другую технику: если после шага звено вошло в чужое звено (глубже, чем было), шаг отменяется
+        bool active = (driven || testInput) && CheckMachineContacts;
+        float before = 0f;
+        float[] saved = null;
+        if (active) { saved = SaveState(); before = Penetration(); }
         Step(Time.fixedDeltaTime);
+        if (active) {
+            float after = Penetration();
+            if (after > 0.03f && after >= before - 0.002f) { LoadState(saved); speed = 0f; }
+        }
         ApplyPose(false);
+    }
+
+    // состояние для отката шага: положение, курс, скорость + суставы конкретной машины
+    float[] SaveState() {
+        var l = new List<float> { pos.x, pos.y, pos.z, yaw, speed };
+        SaveJoints(l);
+        return l.ToArray();
+    }
+
+    void LoadState(float[] a) {
+        pos = new Vector3(a[0], a[1], a[2]); yaw = a[3]; speed = a[4];
+        LoadJoints(a, 5);
+    }
+
+    protected virtual void SaveJoints(List<float> state) { }
+    protected virtual void LoadJoints(float[] state, int index) { }
+
+    // ---- проверка столкновений звеньев с другой техникой (по настоящим коллайдерам, в позе, которую займут звенья после шага)
+
+    struct PartPose { public Rigidbody rb; public Vector3 p; public Quaternion q; }
+    readonly List<PartPose> probed = new List<PartPose>();
+    bool probing;
+    readonly Dictionary<Rigidbody, ColliderRel[]> rels = new Dictionary<Rigidbody, ColliderRel[]>();
+
+    struct ColliderRel { public Collider c; public Vector3 pos; public Quaternion rot; public float radius; }
+
+    ColliderRel[] RelsOf(Rigidbody rb) {
+        ColliderRel[] r;
+        if (rels.TryGetValue(rb, out r)) return r;
+        var list = new List<ColliderRel>();
+        foreach (var c in rb.GetComponentsInChildren<Collider>()) {
+            if (c.isTrigger) continue;
+            // положение коллайдера относительно звена (звено = Rigidbody; коллайдеры лежат в его иерархии)
+            Vector3 lp = Vector3.zero; Quaternion lr = Quaternion.identity;
+            for (var t = c.transform; t != rb.transform; t = t.parent) { lp = t.localPosition + t.localRotation * lp; lr = t.localRotation * lr; }
+            list.Add(new ColliderRel { c = c, pos = lp, rot = lr, radius = c.bounds.extents.magnitude });
+        }
+        r = list.ToArray();
+        rels[rb] = r;
+        return r;
+    }
+
+    // глубина самого сильного проникновения звеньев этой машины в звенья другой техники (0 - касаний нет)
+    float Penetration() {
+        if (allMachines.Count < 2) return 0f;
+        probed.Clear();
+        probing = true;
+        ApplyPose(false);
+        probing = false;
+        float worst = 0f;
+        foreach (var pp in probed) {
+            foreach (var cr in RelsOf(pp.rb)) {
+                Vector3 cp = pp.p + pp.q * cr.pos;
+                Quaternion cq = pp.q * cr.rot;
+                foreach (var m in allMachines) {
+                    if (m == this) continue;
+                    if (m.parts == null) continue;
+                    foreach (var rb in m.parts) {
+                        foreach (var ocr in m.RelsOf(rb)) {
+                            var oc = ocr.c;
+                            if (oc == null || !oc.enabled) continue;
+                            Bounds ob = oc.bounds;
+                            if ((ob.center - cp).sqrMagnitude > (ob.extents.magnitude + cr.radius) * (ob.extents.magnitude + cr.radius)) continue;
+                            Vector3 dir; float dist;
+                            if (Physics.ComputePenetration(cr.c, cp, cq, oc, oc.transform.position, oc.transform.rotation, out dir, out dist)) worst = Mathf.Max(worst, dist);
+                        }
+                    }
+                }
+            }
+        }
+        return worst;
     }
 
     // Показать машину в позе, как если бы она стояла в сцене (для проверки в редакторе)
@@ -86,6 +186,7 @@ public abstract class Machine : Interactable {
 
     protected void Place(Rigidbody rb, Vector3 p, Quaternion q, bool snap) {
         if (rb == null) return;
+        if (probing) { probed.Add(new PartPose { rb = rb, p = p, q = q }); return; }
         if (snap) {
             rb.transform.SetPositionAndRotation(p, q);
             if (Application.isPlaying) { rb.position = p; rb.rotation = q; }
@@ -108,6 +209,7 @@ public abstract class Machine : Interactable {
         float turn;
         if (pivotTurn) turn = steer * turnRate * dt * (Mathf.Abs(throttle) > 0.1f ? 0.6f : 1f);
         else turn = steer * turnRate * dt * Mathf.Clamp(speed / (maxSpeed * 0.4f), -1f, 1f);
+        Turning = Mathf.Abs(turn) > 1e-3f;
         if (Mathf.Abs(speed) < 0.01f && Mathf.Abs(turn) < 1e-4f) return;
         float ny = yaw + turn;
         Vector3 np = pos + Quaternion.Euler(0f, yaw + turn * 0.5f, 0f) * Vector3.forward * (speed * dt);

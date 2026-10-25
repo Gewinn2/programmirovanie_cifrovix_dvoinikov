@@ -443,6 +443,7 @@ public static class RoomBuilder {
 
         // --- рабочий стол в северо-западном углу (двигается) + офисное кресло
         var desk = Table(items, "Desk", new Vector2(1.15f, 5.58f), new Vector2(1.6f, 0.7f), 0.75f, mWood, mWood, 18f);
+        desk.GetComponent<Rigidbody>().constraints |= RigidbodyConstraints.FreezeRotationY; // стол не поворачивается (и не крутит стоящие на нём предметы)
         Box(desk.transform, "Drawers", new Vector3(-0.55f, 0.355f, 0f), new Vector3(0.45f, 0.71f, 0.6f), mWood);
         for (int i = 0; i < 3; i++) Box(desk.transform, "Handle", new Vector3(-0.55f, 0.14f + i * 0.2f, -0.31f), new Vector3(0.12f, 0.02f, 0.015f), mMetal, false);
         Chair(items, "OfficeChair", new Vector2(1.15f, 4.7f), 0f, true);
@@ -454,15 +455,16 @@ public static class RoomBuilder {
         Box(mon.transform, "Neck", new Vector3(0, 0.105f, 0), new Vector3(0.04f, 0.18f, 0.03f), mBlack);
         Box(mon.transform, "Panel", new Vector3(0, 0.375f, 0), new Vector3(0.58f, 0.36f, 0.025f), mBlack);
         Box(mon.transform, "Screen", new Vector3(0, 0.375f, -0.0128f), new Vector3(0.54f, 0.32f, 0.002f), mScreenMon, false);
-        MakePickable(mon, "монитор", 3f);
+        MakePickable(mon, "монитор", 3f).GetComponent<Rigidbody>().angularDamping = 20f; // не поворачивается от толчков и потока
         // клавиатура, мышь, кружка, блокнот, лампа, книги, телефон
         var kb = BoxItem(items, desk.transform.TransformPoint(new Vector3(0.1f, top, -0.17f)) - room.position, new Vector3(0.42f, 0.02f, 0.14f), mBlack, "клавиатура", 0.6f);
+        kb.GetComponent<Rigidbody>().linearDamping = 2.5f; // клавиатура сползает от потока медленно
         BoxItem(items, desk.transform.TransformPoint(new Vector3(0.45f, top, -0.15f)) - room.position, new Vector3(0.06f, 0.03f, 0.1f), mWhite, "мышь", 0.1f, 8f);
         Mug(items, desk.transform.TransformPoint(new Vector3(-0.45f, top, -0.12f)) - room.position, mWhite);
         BoxItem(items, desk.transform.TransformPoint(new Vector3(-0.7f, top, -0.22f)) - room.position, new Vector3(0.2f, 0.015f, 0.28f), mFabricDark, "блокнот", 0.2f, 12f);
         BoxItem(items, desk.transform.TransformPoint(new Vector3(-0.55f, top, -0.05f)) - room.position, new Vector3(0.07f, 0.008f, 0.14f), mBlack, "телефон", 0.15f, -15f);
         BoxItem(items, desk.transform.TransformPoint(new Vector3(-0.42f, top, -0.28f)) - room.position, new Vector3(0.21f, 0.002f, 0.297f), mWhite, "листок бумаги", 0.02f, 8f);
-        BuildDeskFan(items, desk.transform.TransformPoint(new Vector3(-0.6f, top, 0.22f)) - room.position);
+        BuildDeskFan(items, desk.transform.TransformPoint(new Vector3(-0.6f, top, 0.15f)) - room.position);
         BookStack(items, desk.transform.TransformPoint(new Vector3(0.65f, top, 0.2f)) - room.position, 3, 5f);
         BuildDeskLamp(items, desk.transform.TransformPoint(new Vector3(0.3f, top, 0.22f)) - room.position);
 
@@ -918,9 +920,9 @@ public static class RoomBuilder {
             if (roomLocal.Contains(p.transform.localPosition)) p.gate = door;
     }
 
-    // настольный вентилятор: дует вдоль своей оси z (корень повёрнут так, чтобы поток шёл на южный край стола)
+    // настольный вентилятор: дует вдоль своей оси z (корень повёрнут на 135°, поток идёт по диагонали через весь стол)
     static void BuildDeskFan(Transform parent, Vector3 pos) {
-        var fan = Empty(parent, "DeskFan", pos, 180f);
+        var fan = Empty(parent, "DeskFan", pos, 135f);
         var t = fan.transform;
         Cyl(t, "Base", new Vector3(0, 0.012f, 0), 0.17f, 0.024f, mFanBody, true);
         Cyl(t, "Stem", new Vector3(0, 0.1f, -0.02f), 0.035f, 0.18f, mFanBody, true);
@@ -955,7 +957,7 @@ public static class RoomBuilder {
         f.blades = bl.transform;
         f.spinAxis = Vector3.forward;
         f.windOrigin = wo.transform;
-        f.windForce = 3f; f.windRange = 1.4f; f.windHalfAngle = 50f; // поток расходится конусом; ось на 0.2 м выше стола, поэтому угол широкий
+        f.windForce = 8f; f.windRange = 1.6f; f.windHalfAngle = 80f; // широкий конус; вентилятор повёрнут на 135° и стоит у левого заднего угла стола; тяжёлое (монитор) не дует
     }
 
     // потолочный вентилятор (как на картинке в тетради): три деревянные лопасти, включается кнопкой E

@@ -9,8 +9,10 @@ public class DiggableSoil : MonoBehaviour {
 
     public int nx = 14, nz = 12, layers = 3;
     public float cell = 0.6f, layerHeight = 0.4f;
-    public int clodsPerCell = 3;
+    public int clodsPerCell = 22;
+    public float clodMin = 0.12f, clodMax = 0.26f;      // размер комка: много мелких и немного крупных
     public Mesh clodMesh;
+    public Mesh[] clodMeshes;                           // если заданы - комки берут формы отсюда (иначе clodMesh)
     public Material[] clodMaterials;
     public PhysicsMaterial clodPhysics;
 
@@ -49,6 +51,36 @@ public class DiggableSoil : MonoBehaviour {
         return Mathf.Abs(l.x) < nx * cell * 0.5f + margin && Mathf.Abs(l.z) < nz * cell * 0.5f + margin && l.y < layers * layerHeight + margin && l.y > -margin;
     }
 
+    // Есть ли в этой точке нетронутая ячейка?
+    public bool HasCell(Vector3 world) {
+        int i, j, k;
+        return Locate(world, out i, out j, out k) && cells[i, j, k] != null;
+    }
+
+    bool Locate(Vector3 world, out int i, out int j, out int k) {
+        Vector3 l = transform.InverseTransformPoint(world);
+        i = Mathf.FloorToInt((l.x + nx * cell * 0.5f) / cell);
+        j = Mathf.FloorToInt((l.z + nz * cell * 0.5f) / cell);
+        k = Mathf.FloorToInt(l.y / layerHeight);
+        return !(i < 0 || j < 0 || k < 0 || i >= nx || j >= nz || k >= layers);
+    }
+
+    // Убрать ячейку в точке без комков (комки создаст вызывающий через SpawnClods в свободных местах). Возвращает true, если ячейка была.
+    public bool Remove(Vector3 world) {
+        int i, j, k;
+        if (!Locate(world, out i, out j, out k)) return false;
+        var c = cells[i, j, k];
+        if (c == null) return false;
+        c.SetActive(false);
+        cells[i, j, k] = null;
+        removed++;
+        if (k > 0 && cells[i, j, k - 1] != null) { var bc = cells[i, j, k - 1].GetComponent<Collider>(); if (bc != null) bc.enabled = true; }
+        SiteDust.Puff(world, 2, 1.1f, SiteDust.Soil);
+        return true;
+    }
+
+    public void SpawnClods(IList<Vector3> positions) { foreach (var p in positions) SpawnClod(p); }
+
     // Выкопать ячейку, в которой лежит точка; комки появятся в spawn. Возвращает true, если ячейка была.
     public bool Dig(Vector3 world, Vector3 spawn) {
         Vector3 l = transform.InverseTransformPoint(world);
@@ -72,19 +104,23 @@ public class DiggableSoil : MonoBehaviour {
         g.transform.SetParent(clodRoot, false);
         g.transform.position = pos;
         g.transform.rotation = Random.rotationUniform;
-        float d = 0.3f + Random.value * 0.05f;
-        g.transform.localScale = new Vector3(d, d * (0.85f + Random.value * 0.25f), d);
-        g.AddComponent<MeshFilter>().sharedMesh = clodMesh;
+        float d = ClodSize();
+        g.transform.localScale = new Vector3(d * (0.9f + Random.value * 0.2f), d * (0.75f + Random.value * 0.3f), d * (0.9f + Random.value * 0.2f));
+        g.AddComponent<MeshFilter>().sharedMesh = clodMeshes != null && clodMeshes.Length > 0 ? clodMeshes[Random.Range(0, clodMeshes.Length)] : clodMesh;
         g.AddComponent<MeshRenderer>().sharedMaterial = clodMaterials[Random.Range(0, clodMaterials.Length)];
         var bc = g.AddComponent<BoxCollider>();
         bc.size = Vector3.one * 0.74f; bc.sharedMaterial = clodPhysics;
         var rb = g.AddComponent<Rigidbody>();
-        rb.mass = 1f;
-        rb.linearDamping = 0.1f; rb.angularDamping = 3f;
+        rb.mass = Mathf.Max(0.05f, 37f * d * d * d);   // 1 кг при d = 0.3
+        rb.linearDamping = 0.25f; rb.angularDamping = 6f;
         rb.sleepThreshold = 0.25f;
-        rb.maxDepenetrationVelocity = 2.5f;
+        rb.maxDepenetrationVelocity = 0.8f;            // ковш выталкивает крошки мягко, без подскоков
+        rb.solverIterations = 8; rb.solverVelocityIterations = 2;
         g.AddComponent<Granule>().kind = GranuleKind.Sand;
     }
+
+    // размер комка: чаще мелкие, реже крупные
+    public float ClodSize() { return Mathf.Lerp(clodMin, clodMax, Mathf.Pow(Random.value, 1.7f)); }
 
     // сколько сыпучих тел уже лежит в ковше (чтобы не копать сверх вместимости)
     public static int CountGranules(Vector3 center, Vector3 half, Quaternion rot) {

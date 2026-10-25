@@ -20,7 +20,8 @@ public static class ConstructionSiteBuilder {
     const float PitDepth = 1.2f;
 
     static Material mYellow, mYellowDark, mDark, mSteel, mGlass, mOrange, mConcrete, mConcreteDark, mWhite, mRed, mPad, mStripeY, mStripeK, mBrick1, mBrick2, mGravel, mWood, mOffice, mLight;
-    static Material[] sandMats, stoneMats;
+    static Material[] sandMats, soilMats, stoneMats, gravelMats;
+    static Mesh[] rockMeshes, clumpMeshes;
     static Mesh icosa;
     static PhysicsMaterial granPhys;
     static Random rnd;
@@ -71,19 +72,76 @@ public static class ConstructionSiteBuilder {
             Mat("c_sand1", new Color(0.8f, 0.66f, 0.38f), 0.05f, 0f, 0.65f),
             Mat("c_sand2", new Color(0.72f, 0.58f, 0.33f), 0.05f, 0f, 0.65f),
             Mat("c_sand3", new Color(0.66f, 0.52f, 0.3f), 0.05f, 0f, 0.65f),
+            Mat("c_sand4", new Color(0.58f, 0.44f, 0.27f), 0.05f, 0f, 0.65f),
+            Mat("c_sand5", new Color(0.50f, 0.37f, 0.22f), 0.05f, 0f, 0.65f),
+            Mat("c_sand6", new Color(0.86f, 0.74f, 0.50f), 0.05f, 0f, 0.65f),
+        };
+        // грунт для копания: тёмнее и разнообразнее песка
+        soilMats = new[] {
+            Mat("c_soil1", new Color(0.44f, 0.31f, 0.18f), 0.05f, 0f, 0.6f),
+            Mat("c_soil2", new Color(0.41f, 0.29f, 0.17f), 0.05f, 0f, 0.6f),
+            Mat("c_soil3", new Color(0.47f, 0.34f, 0.20f), 0.05f, 0f, 0.6f),
+            Mat("c_soil4", new Color(0.36f, 0.25f, 0.15f), 0.05f, 0f, 0.6f),
+            Mat("c_soil5", new Color(0.52f, 0.38f, 0.23f), 0.05f, 0f, 0.6f),
+            Mat("c_soil6", new Color(0.31f, 0.22f, 0.14f), 0.05f, 0f, 0.6f),
         };
         stoneMats = new[] {
             Mat("c_stone1", new Color(0.55f, 0.55f, 0.53f), 0.1f, 0f, 0.6f),
             Mat("c_stone2", new Color(0.42f, 0.42f, 0.41f), 0.1f, 0f, 0.6f),
             Mat("c_stone3", new Color(0.62f, 0.58f, 0.5f), 0.1f, 0f, 0.6f),
+            Mat("c_stone4", new Color(0.48f, 0.46f, 0.44f), 0.1f, 0f, 0.6f),
+            Mat("c_stone5", new Color(0.36f, 0.36f, 0.37f), 0.1f, 0f, 0.6f),
+        };
+        // щебень: светлые и тёмные обломки гранита/известняка
+        gravelMats = new[] {
+            Mat("c_gravel1", new Color(0.46f, 0.46f, 0.45f), 0.1f, 0f, 0.6f),
+            Mat("c_gravel2", new Color(0.58f, 0.57f, 0.54f), 0.1f, 0f, 0.6f),
+            Mat("c_gravel3", new Color(0.36f, 0.36f, 0.36f), 0.1f, 0f, 0.6f),
+            Mat("c_gravel4", new Color(0.66f, 0.63f, 0.57f), 0.1f, 0f, 0.6f),
+            Mat("c_gravel5", new Color(0.50f, 0.47f, 0.43f), 0.1f, 0f, 0.6f),
+            Mat("c_gravel6", new Color(0.30f, 0.30f, 0.31f), 0.1f, 0f, 0.6f),
         };
         const string pp = "Assets/Materials/Construction/granule.physicMaterial";
         granPhys = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(pp);
         if (granPhys == null) { granPhys = new PhysicsMaterial("granule"); AssetDatabase.CreateAsset(granPhys, pp); }
         granPhys.dynamicFriction = 0.6f; granPhys.staticFriction = 0.8f; granPhys.bounciness = 0f;
-        granPhys.frictionCombine = PhysicsMaterialCombine.Maximum;
+        granPhys.frictionCombine = PhysicsMaterialCombine.Average;   // скользкий кузов самосвала (Minimum) должен перебивать трение комков
         EditorUtility.SetDirty(granPhys);
         icosa = MakeIcosa();
+        // несколько неправильных форм: острые обломки породы и более округлые комки грунта
+        rockMeshes = new Mesh[5]; clumpMeshes = new Mesh[7];
+        for (int i = 0; i < rockMeshes.Length; i++) rockMeshes[i] = MakeLump("granule_rock" + i, 100 + i, 0.30f, true);
+        for (int i = 0; i < clumpMeshes.Length; i++) clumpMeshes[i] = MakeLump("granule_clump" + i, 200 + i, 0.34f, true);
+    }
+
+    // неправильный комок: вершины икосаэдра смещены вдоль радиуса случайно, чтобы получились разные формы (flat = рубленые грани, как у щебня)
+    static Mesh MakeLump(string name, int seed, float jitter, bool flat) {
+        var r = new Random(seed);
+        float t = (1f + Mathf.Sqrt(5f)) / 2f;
+        Vector3[] v = {
+            new Vector3(-1, t, 0), new Vector3(1, t, 0), new Vector3(-1, -t, 0), new Vector3(1, -t, 0),
+            new Vector3(0, -1, t), new Vector3(0, 1, t), new Vector3(0, -1, -t), new Vector3(0, 1, -t),
+            new Vector3(t, 0, -1), new Vector3(t, 0, 1), new Vector3(-t, 0, -1), new Vector3(-t, 0, 1) };
+        int[] f = { 0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                    3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1 };
+        var pv = new Vector3[v.Length];
+        // немного сплющиваем и вытягиваем по осям, чтобы комок не был шаром
+        Vector3 stretch = new Vector3(0.7f + (float)r.NextDouble() * 0.6f, 0.55f + (float)r.NextDouble() * 0.6f, 0.7f + (float)r.NextDouble() * 0.6f);
+        for (int i = 0; i < v.Length; i++) {
+            float k = 1f + ((float)r.NextDouble() * 2f - 1f) * jitter;
+            var d = v[i].normalized * 0.5f * k;
+            pv[i] = new Vector3(d.x * stretch.x, d.y * stretch.y, d.z * stretch.z);
+        }
+        var verts = new List<Vector3>(); var tris = new List<int>();
+        for (int i = 0; i < f.Length; i++) { verts.Add(pv[f[i]]); tris.Add(i); }
+        var m = new Mesh { name = name };
+        m.SetVertices(verts); m.SetTriangles(tris, 0);
+        m.RecalculateNormals(); m.RecalculateBounds();
+        string path = MeshDir + "/" + name + ".asset";
+        var old = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        if (old != null) { old.Clear(); EditorUtility.CopySerialized(m, old); Object.DestroyImmediate(m); EditorUtility.SetDirty(old); return old; }
+        AssetDatabase.CreateAsset(m, path);
+        return m;
     }
 
     // низкополигональный камешек (икосаэдр, плоское затенение), диаметр 1
@@ -192,8 +250,8 @@ public static class ConstructionSiteBuilder {
 
         // сыпучие тела
         var gr = Empty(site.transform, "Granules", Vector3.zero);
-        SpawnSandHeap(gr.transform, new Vector3(-11f, 0f, 3.2f), 340);
-        SpawnRubbleHeap(gr.transform, new Vector3(12f, 0f, -6f), 36, 110);
+        SpawnSandHeap(gr.transform, new Vector3(-11f, 0f, 3.2f), 1000);
+        SpawnRubbleHeap(gr.transform, new Vector3(12f, 0f, -6f), 30, 360);
         SpawnBricks(gr.transform, new Vector3(24f, 0f, -12f), 70);
         SpawnCraneLoads(gr.transform);
 
@@ -343,10 +401,7 @@ public static class ConstructionSiteBuilder {
     }
 
     static void BuildSoilMound(Transform site, Vector3 c) {
-        var mats = new[] {
-            Mat("c_soil1", new Color(0.44f, 0.31f, 0.18f), 0.05f, 0f, 0.6f),
-            Mat("c_soil2", new Color(0.41f, 0.29f, 0.17f), 0.05f, 0f, 0.6f),
-            Mat("c_soil3", new Color(0.47f, 0.34f, 0.20f), 0.05f, 0f, 0.6f) };
+        var mats = soilMats;
         var mFloor = Mat("c_pit_floor", new Color(0.36f, 0.26f, 0.16f), 0.05f, 0f, 0.6f);
         float hw = HoleSize.x / 2f, hd = HoleSize.y / 2f;
         // дно и стенки котлована (видны, когда грунт выкопан)
@@ -361,8 +416,8 @@ public static class ConstructionSiteBuilder {
         // грунт в котловане: ячейки от дна до уровня земли
         var root = Empty(site, "SoilFill", new Vector3(c.x, -PitDepth, c.z));
         var ds = root.AddComponent<DiggableSoil>();
-        ds.nx = Mathf.RoundToInt(HoleSize.x / 0.6f); ds.nz = Mathf.RoundToInt(HoleSize.y / 0.6f); ds.layers = 3; ds.cell = 0.6f; ds.layerHeight = PitDepth / 3f; ds.clodsPerCell = 3;
-        ds.clodMesh = icosa; ds.clodMaterials = mats; ds.clodPhysics = granPhys;
+        ds.nx = Mathf.RoundToInt(HoleSize.x / 0.6f); ds.nz = Mathf.RoundToInt(HoleSize.y / 0.6f); ds.layers = 3; ds.cell = 0.6f; ds.layerHeight = PitDepth / 3f; ds.clodsPerCell = 22; ds.clodMin = 0.12f; ds.clodMax = 0.26f;
+        ds.clodMesh = icosa; ds.clodMeshes = clumpMeshes; ds.clodMaterials = mats; ds.clodPhysics = granPhys;
         for (int i = 0; i < ds.nx; i++)
             for (int j = 0; j < ds.nz; j++)
                 for (int k = 0; k < ds.layers; k++) {
@@ -617,42 +672,48 @@ public static class ConstructionSiteBuilder {
     static void Common(GameObject g, float mass, GranuleKind kind) {
         var rb = g.AddComponent<Rigidbody>();
         rb.mass = mass;
-        rb.linearDamping = kind == GranuleKind.Sand ? 0.1f : 0.05f;
-        rb.angularDamping = kind == GranuleKind.Sand ? 3f : 1.5f;
+        rb.linearDamping = kind == GranuleKind.Sand ? 0.25f : 0.05f;
+        rb.angularDamping = kind == GranuleKind.Sand ? 6f : 1.5f;
         rb.sleepThreshold = 0.25f;
-        rb.maxDepenetrationVelocity = 2.5f;
+        // мягкое выталкивание из ковша: крошки не "стреляют" вверх, когда ковш заходит в кучу
+        rb.maxDepenetrationVelocity = kind == GranuleKind.Sand ? 0.8f : 2.5f;
+        if (kind == GranuleKind.Sand) { rb.solverIterations = 8; rb.solverVelocityIterations = 2; }
         rb.collisionDetectionMode = kind == GranuleKind.Brick ? CollisionDetectionMode.ContinuousSpeculative : CollisionDetectionMode.Discrete;
         g.AddComponent<Granule>().kind = kind;
         granules.Add(rb);
     }
 
+    static float R01() { return (float)rnd.NextDouble(); }
+
+    // комок грунта (gravel = мелкий обломок щебня): размер чаще мелкий, форма и цвет случайные
     static GameObject SandBall(Transform parent, Vector3 pos, bool gravel = false) {
         var g = new GameObject(gravel ? "Gravel" : "Soil");
         g.transform.SetParent(parent, false);
         g.transform.position = pos;
-        g.transform.rotation = Quaternion.Euler((float)rnd.NextDouble() * 360f, (float)rnd.NextDouble() * 360f, 0f);
-        float d = gravel ? 0.23f + (float)rnd.NextDouble() * 0.04f : 0.3f + (float)rnd.NextDouble() * 0.05f;
-        g.transform.localScale = new Vector3(d, d * (0.85f + (float)rnd.NextDouble() * 0.25f), d);
-        g.AddComponent<MeshFilter>().sharedMesh = icosa;
-        g.AddComponent<MeshRenderer>().sharedMaterial = gravel ? mGravel : sandMats[rnd.Next(sandMats.Length)];
+        g.transform.rotation = Quaternion.Euler(R01() * 360f, R01() * 360f, R01() * 360f);
+        float d = gravel ? Mathf.Lerp(0.10f, 0.21f, Mathf.Pow(R01(), 1.5f)) : Mathf.Lerp(0.12f, 0.26f, Mathf.Pow(R01(), 1.7f));
+        g.transform.localScale = new Vector3(d * (0.9f + R01() * 0.2f), d * (0.75f + R01() * 0.3f), d * (0.9f + R01() * 0.2f));
+        g.AddComponent<MeshFilter>().sharedMesh = gravel ? rockMeshes[rnd.Next(rockMeshes.Length)] : clumpMeshes[rnd.Next(clumpMeshes.Length)];
+        g.AddComponent<MeshRenderer>().sharedMaterial = gravel ? gravelMats[rnd.Next(gravelMats.Length)] : sandMats[rnd.Next(sandMats.Length)];
         var sc = g.AddComponent<BoxCollider>();
-        sc.size = Vector3.one * 0.74f; sc.sharedMaterial = granPhys;
-        Common(g, 1f, GranuleKind.Sand);
+        sc.size = Vector3.one * (gravel ? 0.8f : 0.74f); sc.sharedMaterial = granPhys;
+        Common(g, Mathf.Max(0.05f, 37f * d * d * d), GranuleKind.Sand);
         return g;
     }
 
+    // камень покрупнее: рубленые грани, разные размеры (от булыжника до валуна)
     static GameObject Stone(Transform parent, Vector3 pos) {
         var g = new GameObject("Stone");
         g.transform.SetParent(parent, false);
         g.transform.position = pos;
-        g.transform.rotation = Quaternion.Euler((float)rnd.NextDouble() * 360f, (float)rnd.NextDouble() * 360f, (float)rnd.NextDouble() * 360f);
-        float s = 0.34f + (float)rnd.NextDouble() * 0.22f;
-        g.transform.localScale = new Vector3(s, s * (0.7f + (float)rnd.NextDouble() * 0.3f), s * (0.8f + (float)rnd.NextDouble() * 0.3f));
-        g.AddComponent<MeshFilter>().sharedMesh = icosa;
+        g.transform.rotation = Quaternion.Euler(R01() * 360f, R01() * 360f, R01() * 360f);
+        float s = Mathf.Lerp(0.26f, 0.55f, Mathf.Pow(R01(), 1.4f));
+        g.transform.localScale = new Vector3(s, s * (0.7f + R01() * 0.3f), s * (0.8f + R01() * 0.3f));
+        g.AddComponent<MeshFilter>().sharedMesh = rockMeshes[rnd.Next(rockMeshes.Length)];
         g.AddComponent<MeshRenderer>().sharedMaterial = stoneMats[rnd.Next(stoneMats.Length)];
         var bc = g.AddComponent<BoxCollider>();
         bc.size = Vector3.one * 0.78f; bc.sharedMaterial = granPhys;
-        Common(g, 4f, GranuleKind.Stone);
+        Common(g, Mathf.Max(0.5f, 4f * Mathf.Pow(s / 0.45f, 3f)), GranuleKind.Stone);
         var pk = g.AddComponent<Pickable>(); pk.displayName = "камень";
         return g;
     }
@@ -687,7 +748,7 @@ public static class ConstructionSiteBuilder {
 
     static void SpawnSandHeap(Transform parent, Vector3 c, int n) {
         var g = Empty(parent, "SandHeap", Vector3.zero);
-        Lattice(Site + c, n, 1.25f, 0.38f, 0.2f, p => SandBall(g.transform, p));
+        Lattice(Site + c, n, 1.3f, 0.2f, 0.12f, p => SandBall(g.transform, p));
     }
 
     static void SpawnRubbleHeap(Transform parent, Vector3 c, int stones, int gravel) {
@@ -696,7 +757,7 @@ public static class ConstructionSiteBuilder {
         for (int i = 0; i < total; i++) list.Add(i < stones ? 1 : 0);
         for (int i = list.Count - 1; i > 0; i--) { int j = rnd.Next(i + 1); int t = list[i]; list[i] = list[j]; list[j] = t; }
         int k = 0;
-        Lattice(Site + c, total, 1.5f, 0.42f, 0.25f, p => { bool st = list[k++] == 1; return st ? Stone(g.transform, p) : SandBall(g.transform, p, true); });
+        Lattice(Site + c, total, 1.5f, 0.24f, 0.2f, p => { bool st = list[k++] == 1; return st ? Stone(g.transform, p) : SandBall(g.transform, p, true); });
     }
 
     static void SpawnBricks(Transform parent, Vector3 c, int n) {
@@ -750,13 +811,46 @@ public static class ConstructionSiteBuilder {
 
     // Даём сыпучим телам осесть, не запуская игру: Physics.Simulate в редакторе
     static void Bake() {
+        // всё, что не относится к площадке (мебель, машины города), на время запекания замораживаем - ни одна вещь вне стройки не сдвинется
+        var frozen = new List<Rigidbody>();
+        var site = GameObject.Find("ConstructionSite");
+        foreach (var rb in Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude))
+            if (!rb.isKinematic && (site == null || !rb.transform.IsChildOf(site.transform))) { rb.isKinematic = true; frozen.Add(rb); }
         var prevMode = Physics.simulationMode;
         Physics.simulationMode = SimulationMode.Script;
         Physics.SyncTransforms();
         for (int i = 0; i < 700; i++) Physics.Simulate(0.02f);
         Physics.simulationMode = prevMode;
+        foreach (var rb in frozen) if (rb != null) rb.isKinematic = false;
         int moving = 0;
         foreach (var rb in granules) { if (rb != null && rb.linearVelocity.magnitude > 0.1f) moving++; }
         Debug.Log("После запекания ещё движутся: " + moving + " из " + granules.Count);
+    }
+
+    // Обновляет уже построенную площадку: новый грунт для копания (мелкие разнообразные комки), новые кучи песка и щебня.
+    // Ничего другого на площадке не трогает (машины, фундамент, кирпичи, ручные правки остаются).
+    [MenuItem("Tools/City/Practice 12-16/Upgrade Soil And Rubble")]
+    public static void UpgradeGranules() {
+        rnd = new Random(1217);
+        granules.Clear();
+        MakeMaterials();
+        var site = GameObject.Find("ConstructionSite");
+        if (site == null) { Debug.LogError("Нет ConstructionSite"); return; }
+        var gr = site.transform.Find("Granules");
+        foreach (var n in new[] { "SandHeap", "RubbleHeap" }) { var t = gr.Find(n); if (t != null) Object.DestroyImmediate(t.gameObject); }
+        SpawnSandHeap(gr, new Vector3(-11f, 0f, 3.2f), 1000);
+        SpawnRubbleHeap(gr, new Vector3(12f, 0f, -6f), 30, 360);
+        foreach (var ds in site.GetComponentsInChildren<DiggableSoil>(true)) {
+            ds.clodsPerCell = 22; ds.clodMin = 0.12f; ds.clodMax = 0.26f;
+            ds.clodMesh = icosa; ds.clodMeshes = clumpMeshes; ds.clodMaterials = soilMats; ds.clodPhysics = granPhys;
+            // ячейки насыпи тоже перекрашиваем в новую палитру
+            foreach (var r in ds.GetComponentsInChildren<MeshRenderer>(true)) r.sharedMaterial = soilMats[rnd.Next(soilMats.Length)];
+            EditorUtility.SetDirty(ds);
+        }
+        foreach (var e in site.GetComponentsInChildren<Excavator>(true)) { e.bucketCapacity = 260; EditorUtility.SetDirty(e); }
+        Bake();
+        AssetDatabase.SaveAssets();
+        EditorSceneManager.MarkSceneDirty(site.scene);
+        Debug.Log("Обновлено: сыпучих тел в новых кучах " + granules.Count);
     }
 }
