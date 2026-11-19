@@ -10,9 +10,10 @@ using Object = UnityEngine.Object;
 public static class CarTrackBuilder {
     const string MatDir = "Assets/Materials/Car";
     const string MeshDir = "Assets/Models/Car";
-    // начало координат трассы (юг от города: город кончается примерно на z = -190, дальше пустая ровная земля)
-    public static readonly Vector3 Origin = new Vector3(0f, 0f, -275f);
+    // начало координат трассы (юг от города: город кончается примерно на z = -190; трасса ставится вплотную к южной окраине)
+    public static readonly Vector3 Origin = new Vector3(0f, 0f, -235f);
     public const float TrackWidth = 10f;
+    public const float TrackScale = 0.6f;   // во сколько раз трасса меньше исходной (применяется к геометрии трассы)
 
     static Material mPaint, mTrim, mSteel, mChrome, mRubber, mRim, mGlass, mCut, mSeat, mEngine, mEngineDark, mRust, mRed, mRadiator, mBattery, mCoolant, mWasher, mHeadlamp, mTail, mReverse, mAsphalt, mLineW, mLineY, mBrake, mPlate, mCoilBlue;
     static readonly List<Renderer> headR = new List<Renderer>(), tailR = new List<Renderer>(), brakeR = new List<Renderer>(), revR = new List<Renderer>();
@@ -144,12 +145,12 @@ public static class CarTrackBuilder {
         root.transform.position = Origin;
         float len = BuildTrack(root.transform);
         // машина стоит на парковке рядом со стартовой прямой, капотом по ходу трассы
-        Vector3 carPos = Origin + new Vector3(-45f, 0f, -50f);
+        Vector3 carPos = Origin + new Vector3(-45f * TrackScale, 0f, -50f * TrackScale);
         var car = BuildSedan(root.transform, carPos, 90f);
         car.EditorApplyPose();
         AssetDatabase.SaveAssets();
         EditorSceneManager.MarkSceneDirty(root.scene);
-        Debug.Log("Седан и трасса построены: длина трассы " + len.ToString("F0") + " м, машина на " + carPos);
+        Debug.Log("Седан и трасса построены: длина трассы " + (len * TrackScale).ToString("F0") + " м, машина на " + carPos);
     }
 
     // ------------------------------------------------------------------ трасса
@@ -210,7 +211,7 @@ public static class CarTrackBuilder {
             float ang = Vector3.Angle(pa, pb) * Mathf.Deg2Rad;
             if (ang > 1e-3f) minR = Mathf.Min(minR, (pa.magnitude + pb.magnitude) * 0.5f / ang);
         }
-        Debug.Log("Трасса: длина " + length.ToString("F0") + " м, минимальный радиус поворота " + minR.ToString("F0") + " м");
+        Debug.Log("Трасса: длина " + (length * TrackScale).ToString("F0") + " м, минимальный радиус поворота " + (minR * TrackScale).ToString("F0") + " м");
 
         // асфальт
         var asphalt = Strip("track_asphalt", c, nrm, -TrackWidth / 2f, TrackWidth / 2f, 0f);
@@ -233,6 +234,7 @@ public static class CarTrackBuilder {
         foreach (float x in new[] { -4.5f, 4.5f })
             Box(pad, "ParkLine", new Vector3(x, 0.012f, 0f), new Vector3(0.12f, 0.012f, 6f), mLineW);
         Box(pad, "ParkLineBack", new Vector3(0f, 0.012f, -3f), new Vector3(9.2f, 0.012f, 0.12f), mLineW);
+        tr.localScale = Vector3.one * TrackScale;   // уменьшаем всю трассу целиком
         return length;
     }
 
@@ -310,6 +312,13 @@ public static class CarTrackBuilder {
         car.exitLocal = new Vector3(-2.0f, 0f, 0.35f);
         car.footCenter = new Vector3(0f, 0.9f, 0f);
         car.footHalf = new Vector3(0.95f, 0.55f, 2.35f);
+
+        // звук: двигатель, дорога и хлопки дверей/капота/багажника (клипы синтезируются в CarAudio.Awake)
+        var audio = root.AddComponent<CarAudio>();
+        car.audio = audio;
+        audio.engine = root.AddComponent<AudioSource>();
+        audio.road = root.AddComponent<AudioSource>();
+        audio.fx = root.AddComponent<AudioSource>();
 
         var body = Part(root.transform, "Body", Vector3.zero).transform;
 

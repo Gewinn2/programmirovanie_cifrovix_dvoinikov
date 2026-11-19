@@ -158,7 +158,7 @@ public static class CarTester {
         float length;
         var cl = CarTrackBuilder.Centerline(1.5f, out length);
         int n = cl.Count;
-        for (int i = 0; i < n; i++) cl[i] += CarTrackBuilder.Origin;
+        for (int i = 0; i < n; i++) cl[i] = CarTrackBuilder.Origin + cl[i] * CarTrackBuilder.TrackScale;
         // допустимая скорость по кривизне и торможение перед поворотами
         var vt = new float[n];
         for (int i = 0; i < n; i++) {
@@ -178,7 +178,7 @@ public static class CarTester {
         // ехать с парковки: ближайшая точка трассы впереди по ходу
         int idx = 0; float bd = 1e9f;
         for (int i = 0; i < n; i++) { float d = Vector3.Distance(cl[i], car.Position); if (d < bd) { bd = d; idx = i; } }
-        Log("старт с парковки (" + car.Position.ToString("F0") + "), ближайшая точка трассы в " + bd.ToString("F1") + " м; длина круга " + length.ToString("F0") + " м");
+        Log("старт с парковки (" + car.Position.ToString("F0") + "), ближайшая точка трассы в " + bd.ToString("F1") + " м; длина круга " + (length * CarTrackBuilder.TrackScale).ToString("F0") + " м");
         float t0 = T; float trav = 0f; Vector3 prev = car.Position;
         float maxOff = 0f, sumV = 0f, maxV = 0f; int steps = 0; int blockedEv = 0; float lastSpeed = 0f;
         int startIdx = idx; int progress = 0; bool done = false;
@@ -209,7 +209,7 @@ public static class CarTester {
             if (progress >= n - 3) done = true;
         }
         Axes(car);
-        Log("круг: " + (done ? "пройден" : "НЕ пройден") + " за " + (T - t0).ToString("F1") + " с, проехано " + trav.ToString("F0") + " м, средняя скорость " + (sumV / Mathf.Max(1, steps) * 3.6f).ToString("F0") + " км/ч, макс. " + (maxV * 3.6f).ToString("F0") + " км/ч, макс. отклонение от оси " + maxOff.ToString("F1") + " м (полуширина 5 м), остановок о препятствия " + blockedEv + ", передача " + car.Gear);
+        Log("круг: " + (done ? "пройден" : "НЕ пройден") + " за " + (T - t0).ToString("F1") + " с, проехано " + trav.ToString("F0") + " м, средняя скорость " + (sumV / Mathf.Max(1, steps) * 3.6f).ToString("F0") + " км/ч, макс. " + (maxV * 3.6f).ToString("F0") + " км/ч, макс. отклонение от оси " + maxOff.ToString("F1") + " м (полуширина " + (CarTrackBuilder.TrackWidth / 2f * CarTrackBuilder.TrackScale).ToString("F0") + " м), остановок о препятствия " + blockedEv + ", передача " + car.Gear);
         // торможение до остановки и задний ход
         Axes(car, "drive", -1);
         Run(5f);
@@ -298,6 +298,29 @@ public static class CarTester {
         Log("заглушили: EngineOn=" + car.EngineOn + " rpm=" + car.rpm.ToString("F0"));
     }
 
+    // ---------------------------------------------------------------- звук: двигатель, дорога, хлопки
+    static void Audio() {
+        Init();
+        var car = FindCar();
+        var a = car.audio;
+        if (a == null) { Log("нет CarAudio на машине"); return; }
+        CallAll(typeof(CarAudio), "Awake");
+        Log("источники: engine=" + (a.engine != null) + " road=" + (a.road != null) + " fx=" + (a.fx != null));
+        Log("клипы: engine=" + (a.engine != null && a.engine.clip != null ? a.engine.clip.length.ToString("F2") + " с / " + a.engine.clip.frequency + " Гц" : "NULL")
+            + "; road=" + (a.road != null && a.road.clip != null ? a.road.clip.length.ToString("F2") + " с" : "NULL"));
+        a.engineOn = true; a.rpm = 850f; a.speed = 0f;
+        for (int i = 0; i < 60; i++) a.Tick(Dt);
+        Log("холостой: engine.volume=" + a.engine.volume.ToString("F2") + " pitch=" + a.engine.pitch.ToString("F2") + " road.volume=" + a.road.volume.ToString("F2"));
+        a.rpm = 4500f; a.speed = 25f;
+        for (int i = 0; i < 60; i++) a.Tick(Dt);
+        Log("газ/езда: engine.volume=" + a.engine.volume.ToString("F2") + " pitch=" + a.engine.pitch.ToString("F2") + " road.volume=" + a.road.volume.ToString("F2"));
+        a.engineOn = false; a.speed = 0f;
+        for (int i = 0; i < 120; i++) a.Tick(Dt);
+        Log("заглушили: engine.volume=" + a.engine.volume.ToString("F2") + " road.volume=" + a.road.volume.ToString("F2"));
+        a.PlayDoor();
+        Log("PlayDoor вызван без исключения");
+    }
+
     public static void RunBatch() {
         Directory.CreateDirectory("Logs");
         File.WriteAllText(LogPath, "");
@@ -309,6 +332,7 @@ public static class CarTester {
             if (sc == "parts") Parts();
             if (sc == "engine") Engine();
             if (sc == "drive") Drive();
+            if (sc == "audio") Audio();
             if (sc == "build") {
                 CarTrackBuilder.Build();
                 EditorSceneManager.SaveOpenScenes();

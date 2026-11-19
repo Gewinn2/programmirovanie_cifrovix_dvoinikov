@@ -46,10 +46,18 @@ public class CarHinge : Interactable {
 
     void Apply() { transform.localRotation = closedRot * Quaternion.AngleAxis(openAngle * t, axis); }
 
-    public void Toggle() { isOpen = !isOpen; autoCloseAt = -1f; }
+    public void Toggle() {
+        isOpen = !isOpen; autoCloseAt = -1f;
+        var a = GetComponentInParent<CarAudio>();
+        if (a != null) a.PlayDoor();
+    }
 
     // открыть на время (дверь при посадке и высадке)
-    public void Pulse(float seconds) { isOpen = true; autoCloseAt = seconds; }
+    public void Pulse(float seconds) {
+        isOpen = true; autoCloseAt = seconds;
+        var a = GetComponentInParent<CarAudio>();
+        if (a != null) a.PlayDoor();
+    }
 
     // у неинтерактивной панели (дверь водителя) E делает то же, что на всей машине: садится за руль
     Interactable Owner { get { return transform.parent != null ? transform.parent.GetComponentInParent<Interactable>() : null; } }

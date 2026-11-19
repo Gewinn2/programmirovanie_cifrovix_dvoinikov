@@ -13,6 +13,7 @@ public class SedanCar : Machine {
     public Transform steeringWheel;
     public CarHinge hood, trunk, driverDoor;
     public EngineAnimator engine;
+    public CarAudio audio;
     public Light[] headLights;
     public Renderer[] headRenderers, tailRenderers, brakeRenderers, reverseRenderers;
 
@@ -190,6 +191,7 @@ public class SedanCar : Machine {
     void Update() {
         if (wasDriven && !driven && driverDoor != null) driverDoor.Pulse(1.4f);   // вышли - дверь на секунду открыта
         wasDriven = driven;
+        if (audio != null) { audio.rpm = rpm; audio.engineOn = engineOn; audio.speed = speed; }
         UpdateLights();
     }
 
@@ -214,7 +216,17 @@ public class SedanCar : Machine {
         }
     }
 
-    public override Vector3 CameraTarget() { return W(new Vector3(0f, 1.15f, 0.6f)); }
+    public override Vector3 CameraTarget() {
+        // камера едет за визуально-интерполированным кузовом (Rigidbody.interpolation), а не за дискретным pos из FixedUpdate —
+        // иначе на 50 Гц физики машина и камера дёргаются рывками
+        if (bodyRb != null) return bodyRb.transform.TransformPoint(new Vector3(0f, 1.15f, 0.6f));
+        return W(new Vector3(0f, 1.15f, 0.6f));
+    }
+
+    public override float CameraYaw() {
+        if (bodyRb != null) return bodyRb.transform.eulerAngles.y;
+        return yaw;
+    }
 
     protected override void SaveJoints(List<float> s) { s.Add(steerAngle); s.Add(pitchDeg); s.Add(rollDeg); }
     protected override void LoadJoints(float[] s, int i) { steerAngle = s[i]; pitchDeg = s[i + 1]; rollDeg = s[i + 2]; }
