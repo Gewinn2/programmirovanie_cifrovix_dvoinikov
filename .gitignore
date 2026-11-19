@@ -26,3 +26,4 @@ sysinfo.txt
 *.unitypackage
 # мусор
 dbg*.txt
+.DS_Store

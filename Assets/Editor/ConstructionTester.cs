@@ -97,6 +97,8 @@ public static class ConstructionTester {
     static void Step() {
         var fu = typeof(Machine).GetMethod("FixedUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
         foreach (var m in Object.FindObjectsByType<Machine>(FindObjectsInactive.Exclude)) fu.Invoke(m, null);
+        var cfu = typeof(CraneLoad).GetMethod("FixedUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
+        foreach (var l in Object.FindObjectsByType<CraneLoad>(FindObjectsInactive.Exclude)) cfu.Invoke(l, null);
         Physics.Simulate(Dt);
         T += Dt;
         if (bounceOn) SampleBounce();
@@ -108,6 +110,7 @@ public static class ConstructionTester {
         Physics.simulationMode = SimulationMode.Script;
         Physics.SyncTransforms();
         CallAll(typeof(DiggableSoil), "Awake", "OnEnable");
+        CallAll(typeof(CraneLoad), "Awake", "OnEnable");
         CallAll(typeof(Machine), "Awake", "OnEnable", "Start");
         Physics.SyncTransforms();
         T = 0f;
@@ -118,6 +121,7 @@ public static class ConstructionTester {
             case "dump": routine = Dump(); break;
             case "collide": routine = Collide(); break;
             case "load": routine = Load(); break;
+            case "crane": routine = Crane(); break;
             default: Log("неизвестный сценарий " + name); return;
         }
         // кучи уже запечены физикой в сцене, но на всякий случай даём 1 с успокоиться
@@ -211,6 +215,64 @@ public static class ConstructionTester {
         int total = 0, onGround = 0;
         foreach (var g in Object.FindObjectsByType<Granule>(FindObjectsInactive.Exclude)) if (g.transform.parent != null && g.transform.parent.name == "DugSoil") { total++; if (g.transform.position.y < 0.5f) onGround++; }
         Log("всего выкопанных комков=" + total + " из них на земле/в яме=" + onGround + "  (потеряно " + (total - inB) + ")");
+    }
+
+    // ---------------------------------------------------------------- кран: зацепить контейнер с кирпичами, поднять, уронить
+    static IEnumerator<float> Crane() {
+        var c = Find<TowerCrane>("TowerCrane");
+        c.testInput = true;
+        CraneLoad bin = null;
+        foreach (var l in CraneLoad.All) if (l.name == "BrickBin") bin = l;
+        var bt = bin.transform;
+        var bricks = new List<Rigidbody>();
+        foreach (var g in Object.FindObjectsByType<Granule>(FindObjectsInactive.Exclude))
+            if (g.kind == GranuleKind.Brick && bt.InverseTransformPoint(g.transform.position).magnitude < 1.5f) bricks.Add(g.GetComponent<Rigidbody>());
+        Log("кирпичей в контейнере: " + bricks.Count + ", контейнер на " + bt.position);
+        // вывести крюк над контейнером: стрела на контейнер, тележка на расстояние до него, крюк вниз
+        Vector3 d = bt.position - c.Position;
+        c.slew = Mathf.Repeat(Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg - c.Yaw, 360f);
+        c.trolley = new Vector2(d.x, d.z).magnitude;
+        yield return 1f;
+        // пока крюк высоко (на ~20 м выше груза), пробел груз не цепляет
+        c.RequestGrab(); yield return 0.2f;
+        Log("захват с высоты: груз подцеплен = " + c.HasLoad + " (должно быть False), контейнер на " + bt.position.y.ToString("F2"));
+        float guard = T;
+        while (T - guard < 20f && c.HookTip().y > bin.AttachWorld.y + 0.3f) { Axes(c, "hoist", -1); yield return 0f; }
+        Axes(c); yield return 1f;
+        Log("крюк на " + c.HookTip() + ", точка строповки " + bin.AttachWorld);
+        c.RequestGrab(); yield return 0.5f;
+        // подъём на 12 м
+        float y0 = bt.position.y; float maxRel = 0f; int escaped = 0;
+        guard = T; var prevBin = bt.position; float maxBinAcc = 0f; Vector3 prevV = Vector3.zero;
+        while (T - guard < 8f && bt.position.y - y0 < 12f) {
+            Axes(c, "hoist", 1);
+            yield return 0f;
+            Vector3 v = (bt.position - prevBin) / Dt; prevBin = bt.position;
+            float acc = (v - prevV).magnitude / Dt;
+            if (acc > 8f && T - guard < 6f) Log("  всплеск: v=" + v + " ускорение " + acc.ToString("F0") + " hoist=" + Get<float>(c, "vHoist").ToString("F2") + " cable=" + c.cableLen.ToString("F2"));
+            maxBinAcc = Mathf.Max(maxBinAcc, acc); prevV = v;
+            foreach (var b in bricks) { float rel = (b.linearVelocity - v).magnitude; if (rel > maxRel) maxRel = rel; }
+        }
+        Axes(c);
+        foreach (var b in bricks) if (bt.InverseTransformPoint(b.position).magnitude > 1.5f) escaped++;
+        Log("ПОДЪЁМ: контейнер на высоте +" + (bt.position.y - y0).ToString("F1") + " м; макс. ускорение контейнера " + maxBinAcc.ToString("F1") + " м/с2; макс. скорость кирпича относительно контейнера " + maxRel.ToString("F1") + " м/с; вылетело кирпичей " + escaped + " из " + bricks.Count);
+        yield return 1f;
+        // отпустить и уронить
+        var before = new Dictionary<Rigidbody, Vector3>();
+        foreach (var b in bricks) before[b] = b.position - bt.position;
+        c.RequestGrab(); yield return 0.1f;
+        float hit = 0f;
+        guard = T;
+        while (T - guard < 6f) { yield return 0f; if (bt.position.y < 1.0f && hit == 0f) { hit = T; break; } }
+        yield return 4f;
+        int moved = 0, outside = 0; float maxFar = 0f;
+        foreach (var b in bricks) {
+            Vector3 rel = b.position - bt.position;
+            float dd = (rel - before[b]).magnitude; if (dd > maxFar) maxFar = dd;
+            if (dd > 0.5f) moved++;
+            if (bt.InverseTransformPoint(b.position).magnitude > 1.6f) outside++;
+        }
+        Log("ПАДЕНИЕ: контейнер на " + bt.position + "; кирпичей сместилось относительно контейнера >0.5 м: " + moved + " из " + bricks.Count + ", лежит вне контейнера: " + outside + ", макс. смещение " + maxFar.ToString("F1") + " м");
     }
 
     // ---------------------------------------------------------------- погрузка: накопать, довезти до самосвала и высыпать в кузов

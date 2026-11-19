@@ -20,12 +20,20 @@ public class TowerCrane : Machine {
     Transform cable;
     CraneLoad held;
     Quaternion heldRel;
+    Vector3 heldOffsetVel;   // скорость, с которой груз подтягивается к крюку (разгоняется плавно, чтобы кирпичи в контейнере не выбрасывало)
+    Vector3 heldPrev, heldVel;
     Vector3 heldOffset;   // насколько груз был смещён от точки подвеса при захвате; плавно сводим к нулю, чтобы не было рывка
     bool grabRequest;
     float vSlew, vTrolley, vHoist;
 
     public override string Help { get { return "A / D - повернуть стрелу      W / S - тележка вперёд / назад\nR / F - поднять / опустить крюк\nПРОБЕЛ - зацепить груз под крюком / отпустить"; } }
-    public override string Status() { return "Груз: " + (held != null ? held.displayName : "нет") + "      Высота крюка: " + HookTip().y.ToString("F1") + " м"; }
+    string grabHint; float grabHintUntil;
+    public bool HasLoad { get { return held != null; } }
+    public override string Status() {
+        string s = "Груз: " + (held != null ? held.displayName : "нет") + "      Высота крюка: " + HookTip().y.ToString("F1") + " м";
+        if (held == null && Time.time < grabHintUntil) s += "\n" + grabHint;
+        return s;
+    }
 
     public override void ReadKeys(Keyboard kb) {
         Set("slew", K(kb.dKey, kb.aKey));
@@ -53,18 +61,20 @@ public class TowerCrane : Machine {
         // плавный разгон и торможение, чтобы груз и кирпичи в контейнере не подбрасывало
         vSlew = Mathf.MoveTowards(vSlew, A("slew") * slewSpeed, 10f * dt);
         vTrolley = Mathf.MoveTowards(vTrolley, A("trolley") * trolleySpeed, 3f * dt);
-        vHoist = Mathf.MoveTowards(vHoist, A("hoist") * hoistSpeed, 4f * dt);
+        // Если груз захвачен и крюк стоит ниже точки строповки (груз "вдавило" бы в землю), крюк сам плавно поднимается:
+        // раньше длина троса менялась скачком, и контейнер подбрасывало вместе с кирпичами.
+        float autoUp = 0f;
+        if (held != null) {
+            float deficit = pos.y + 0.05f - (HookTip().y - held.attachLocal.y);
+            if (deficit > 0f) autoUp = Mathf.Min(1.5f, deficit * 3f);
+        }
+        vHoist = Mathf.MoveTowards(vHoist, (autoUp > 0f ? Mathf.Max(A("hoist") * hoistSpeed, autoUp) : A("hoist") * hoistSpeed), 4f * dt);
         slew = Mathf.Repeat(slew + vSlew * dt, 360f);
         trolley = Mathf.Clamp(trolley + vTrolley * dt, trolleyRange.x, trolleyRange.y);
         if (trolley <= trolleyRange.x || trolley >= trolleyRange.y) vTrolley = 0f;
         float maxLen = W(towerTop).y - trolleyDrop - pos.y - hookTipDrop - minHookY;
         cableLen = Mathf.Clamp(cableLen - vHoist * dt, 2f, maxLen);
         if (cableLen <= 2f || cableLen >= maxLen) vHoist = 0f;
-        if (held != null) {
-            // нижняя точка груза = зев крюка - (attach.y) ; не опускаем ниже земли
-            float tipY = HookTip().y - held.attachLocal.y;
-            if (tipY < pos.y + 0.05f) cableLen = Mathf.Max(2f, cableLen - (pos.y + 0.05f - tipY));
-        }
         if (grabRequest) { grabRequest = false; ToggleGrab(); }
     }
 
@@ -75,27 +85,35 @@ public class TowerCrane : Machine {
             held.held = false;
             held.Body.isKinematic = false;
             held.Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            held.Body.linearVelocity = Vector3.zero;
+            // груз продолжает двигаться так, как двигался на крюке (раскачка, подъём), а не останавливается на месте
+            held.Body.linearVelocity = heldVel;
             held.Body.angularVelocity = Vector3.zero;
             held.Body.WakeUp();
             held = null;
             return;
         }
         Vector3 tip = HookTip();
-        CraneLoad best = null; float bd = 1e9f;
+        CraneLoad best = null; float bd = 1e9f, nearest = 1e9f;
         foreach (var l in CraneLoad.All) {
             Vector3 a = l.AttachWorld;
             float dh = new Vector2(a.x - tip.x, a.z - tip.z).magnitude;
             float dv = Mathf.Abs(a.y - tip.y);
-            if (dh > 2.4f || dv > 2.2f) continue;
+            // нельзя "притянуть" груз с другого конца площадки: крюк должен висеть прямо над проушиной и быть опущен к ней
+            if (dh + dv < nearest) nearest = dh + dv;
+            if (dh > 0.8f || dv > 0.9f) continue;
             if (dh + dv < bd) { bd = dh + dv; best = l; }
         }
-        if (best == null) return;
+        if (best == null) {
+            grabHint = nearest < 1e8f ? "Груз не подцеплен: подведите крюк (A / D, W / S) прямо над грузом и опустите его (F) к проушине" : "Нет груза, который можно зацепить";
+            grabHintUntil = Time.time + 3f;
+            return;
+        }
         held = best;
         held.held = true;
         held.Body.isKinematic = true;
         heldRel = Quaternion.Inverse(JibQ()) * held.Body.rotation;
         heldOffset = held.Body.position - (HookTip() - held.Body.rotation * held.attachLocal);
+        heldOffsetVel = Vector3.zero; heldPrev = held.Body.position; heldVel = Vector3.zero;
         held.Body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
     }
 
@@ -111,10 +129,23 @@ public class TowerCrane : Machine {
         Place(hookRb, hp, jq, snap);
         if (held != null && !Probing) {
             Quaternion q = jq * heldRel;
-            heldOffset = Vector3.MoveTowards(heldOffset, Vector3.zero, 1.2f * Time.fixedDeltaTime);
+            if (!snap) {
+                // груз подтягивается к крюку с плавным разгоном и торможением (ускорение 1.5 м/с2, не быстрее 1.2 м/с)
+                float dt = Time.fixedDeltaTime, dist = heldOffset.magnitude;
+                if (dist < 0.005f) { heldOffset = Vector3.zero; heldOffsetVel = Vector3.zero; }
+                else {
+                    float want = Mathf.Min(1.2f, Mathf.Sqrt(2f * 1.5f * dist));
+                    heldOffsetVel = Vector3.MoveTowards(heldOffsetVel, -heldOffset / dist * want, 1.5f * dt);
+                    Vector3 step = heldOffsetVel * dt;
+                    heldOffset = step.magnitude >= dist ? Vector3.zero : heldOffset + step;
+                }
+            }
             Vector3 p = HookTip() - q * held.attachLocal + heldOffset;
             if (snap) held.Body.transform.SetPositionAndRotation(p, q);
-            else { held.Body.MovePosition(p); held.Body.MoveRotation(q); }
+            else {
+                heldVel = (p - heldPrev) / Mathf.Max(Time.fixedDeltaTime, 1e-4f); heldPrev = p;
+                held.Body.MovePosition(p); held.Body.MoveRotation(q);
+            }
         }
     }
 
