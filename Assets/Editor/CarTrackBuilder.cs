@@ -10,8 +10,9 @@ using Object = UnityEngine.Object;
 public static class CarTrackBuilder {
     const string MatDir = "Assets/Materials/Car";
     const string MeshDir = "Assets/Models/Car";
-    // начало координат трассы (юг от города: город кончается примерно на z = -190; трасса ставится вплотную к южной окраине)
-    public static readonly Vector3 Origin = new Vector3(0f, 0f, -235f);
+    // начало координат трассы (юг от города: город кончается примерно на z = -190; трасса ставится вплотную к южной окраине,
+    // сдвинута на запад от x=61, где проходят рельсы поезда)
+    public static readonly Vector3 Origin = new Vector3(-20f, 0f, -235f);
     public const float TrackWidth = 10f;
     public const float TrackScale = 0.6f;   // во сколько раз трасса меньше исходной (применяется к геометрии трассы)
 
@@ -313,14 +314,14 @@ public static class CarTrackBuilder {
         car.footCenter = new Vector3(0f, 0.9f, 0f);
         car.footHalf = new Vector3(0.95f, 0.55f, 2.35f);
 
-        // звук: двигатель, дорога и хлопки дверей/капота/багажника (клипы синтезируются в CarAudio.Awake)
-        var audio = root.AddComponent<CarAudio>();
-        car.audio = audio;
-        audio.engine = root.AddComponent<AudioSource>();
-        audio.road = root.AddComponent<AudioSource>();
-        audio.fx = root.AddComponent<AudioSource>();
-
         var body = Part(root.transform, "Body", Vector3.zero).transform;
+
+        // звук на кузове: едет вместе с машиной, а не остаётся на парковке у статичного корня Sedan
+        var audio = body.gameObject.AddComponent<CarAudio>();
+        car.audio = audio;
+        audio.engine = body.gameObject.AddComponent<AudioSource>();
+        audio.road = body.gameObject.AddComponent<AudioSource>();
+        audio.fx = body.gameObject.AddComponent<AudioSource>();
 
         // --- каркас: пол, лонжероны, пороги, колёсные арки (боковые панели с вырезами под колёса)
         Box(body, "Floor", new Vector3(0f, 0.40f, 0f), new Vector3(1.72f, 0.06f, 4.5f), mTrim);
@@ -381,6 +382,15 @@ public static class CarTrackBuilder {
         Box(body, "TrunkBulkhead", new Vector3(0f, 0.8f, -0.97f), new Vector3(1.6f, 0.5f, 0.05f), mTrim);
         var spare = Cyl(body, "SpareWheel", new Vector3(0f, 0.68f, -1.68f), 0.62f, 0.15f, mRubber);
         Cyl(spare.transform, "SpareRim", new Vector3(0f, 0.55f, 0f), 0.6f, 0.2f, mRim);
+        // запаску можно взять из багажника (E), когда он открыт; лежит кинематически, чтобы ехала вместе с машиной
+        var spareRb = spare.AddComponent<Rigidbody>();
+        spareRb.isKinematic = true; spareRb.useGravity = false; spareRb.mass = 4f;
+        spareRb.interpolation = RigidbodyInterpolation.Interpolate;
+        spareRb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        var spareCol = spare.AddComponent<BoxCollider>();
+        spareCol.size = new Vector3(0.62f, 0.16f, 0.62f);
+        var sparePk = spare.AddComponent<Pickable>();
+        sparePk.displayName = "запасная шина";
         Box(body, "Jack", new Vector3(0.5f, 0.62f, -1.2f), new Vector3(0.18f, 0.12f, 0.12f), mEngine);
 
         // --- откидные части на петлях
@@ -493,11 +503,13 @@ public static class CarTrackBuilder {
     static void BuildEngineBay(Transform body, SedanCar car) {
         // конструкция отсека
         Box(body, "Firewall", new Vector3(0f, 0.7f, 1.0f), new Vector3(1.7f, 0.5f, 0.05f), mTrim);
-        Box(body, "BayFloor", new Vector3(0f, 0.28f, 1.6f), new Vector3(1.1f, 0.04f, 1.2f), mTrim);
+        Box(body, "BayFloor", new Vector3(0f, 0.28f, 1.6f), new Vector3(1.3f, 0.04f, 1.2f), mTrim);
         foreach (int s in new[] { -1, 1 }) {
             Cyl(body, "StrutTower", new Vector3(0.58f * s, 0.8f, 1.35f), 0.2f, 0.25f, mEngineDark);
             Cyl(body, "StrutTop", new Vector3(0.58f * s, 0.94f, 1.35f), 0.08f, 0.03f, mChrome);
             Box(body, "InnerWall", new Vector3(0.84f * s, 0.78f, 1.65f), new Vector3(0.03f, 0.3f, 1.2f), mTrim);
+            // нижняя боковая стенка отсека: закрывает щель между полом отсека и крылом, чтобы сквозь моторный отсек не был виден асфальт
+            Box(body, "InnerFender", new Vector3(0.6f * s, 0.44f, 1.6f), new Vector3(0.1f, 0.32f, 1.2f), mTrim);
         }
         // радиатор и вентилятор
         Box(body, "Radiator", new Vector3(0f, 0.565f, 2.05f), new Vector3(1.1f, 0.36f, 0.08f), mRadiator);

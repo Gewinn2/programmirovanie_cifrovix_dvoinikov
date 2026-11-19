@@ -101,6 +101,14 @@ public class PlayerInteractor : MonoBehaviour {
     public void PickUp(Pickable p) {
         if (held != null) return;
         if (p.Body.mass > maxPickMass) { Say("Слишком тяжело"); return; }
+        if (p.Body.isKinematic) {
+            // предмет был закреплён (например, запаска в багажнике машины): отцепляем от машины и делаем динамическим
+            p.Body.transform.SetParent(null, true);
+            p.Body.isKinematic = false;
+            p.Body.useGravity = true;
+            p.Body.linearVelocity = Vector3.zero;
+            p.Body.angularVelocity = Vector3.zero;
+        }
         held = p.Body;
         heldGravity = held.useGravity;
         held.useGravity = false;

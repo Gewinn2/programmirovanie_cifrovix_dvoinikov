@@ -251,6 +251,14 @@ public static class CarTester {
         Log("дверь водителя при посадке: " + state(car.driverDoor));
         Run(2f);
         Log("дверь водителя спустя 2.8 с: " + state(car.driverDoor));
+        // запаска в багажнике: должна быть Pickable с Rigidbody и коллайдером
+        var spare = car.transform.Find("Body/SpareWheel");
+        if (spare != null) {
+            var rb = spare.GetComponent<Rigidbody>();
+            var pk = spare.GetComponent<Pickable>();
+            var col = spare.GetComponent<Collider>();
+            Log("запаска: Pickable=" + (pk != null) + (pk != null ? " (" + pk.displayName + ")" : "") + " Rigidbody=" + (rb != null) + " (kinematic=" + (rb != null && rb.isKinematic) + ", масса " + (rb != null ? rb.mass.ToString("F0") : "-") + ") Collider=" + (col != null));
+        } else Log("запаска не найдена");
     }
 
     // ---------------------------------------------------------------- двигатель: кривошипно-шатунный механизм
